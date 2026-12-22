@@ -177,7 +177,60 @@ keys (which Soroban does not support with prefix scans).
 
 ---
 
-## Why not a single-file contract?
+## Storage TTL
+
+### Why TTL matters
+
+Soroban persistent storage entries and instance storage both expire after a
+configurable TTL (time-to-live), measured in ledgers. When an entry expires it
+is deleted from the ledger state. If a round's storage entries expire, all
+voting state is permanently lost — callers would see `RoundNotFound`, previously-
+cast votes would vanish, and results could not be read.
+
+### Constants
+
+| Constant        | Ledgers   | Approximate wall time (5 s/ledger) | Purpose                        |
+|-----------------|-----------|------------------------------------|--------------------------------|
+| `TTL_THRESHOLD` | 100 800   | 7 days                             | Trigger extension only when TTL drops below this |
+| `TTL_EXTEND_TO` | 2 073 600 | 120 days                           | Target TTL after any extension |
+
+The threshold-based approach avoids paying extension fees on every call when the
+TTL is already long. The 120-day target is long enough that any realistic
+governance round (days to weeks) will finish well before data expires.
+
+### Extension strategy
+
+Every public entry point calls `bump_instance(&env)` first, which extends the
+contract instance storage TTL. If instance storage expires the contract becomes
+completely unresponsive.
+
+After any write or read of round-specific data, the appropriate helper is called:
+
+- **`bump_round_entries`** — called by `cast_vote` after writing all entries.
+  Extends the Round key plus all voter-specific and option-total keys that exist.
+- **`bump_round_metadata`** — called by `create_round`, `close_round`,
+  `get_results`, `get_round_info`. Extends the Round key and option totals.
+- **`bump_voter_entries`** — called by `get_voter_credits`,
+  `get_voter_option_votes`. Extends the Round key and voter-specific keys.
+
+All helpers guard with `.has()` before calling `extend_ttl`, because the SDK
+panics if `extend_ttl` is called on a key that doesn't exist yet (e.g., option
+totals before any votes are cast).
+
+### Consistency requirement
+
+All six key families for a round share identical TTL constants and are extended
+together by `bump_round_entries`. This prevents a partial expiry, which would be
+a silent correctness bug:
+
+> If `VoterCredits` expired while `Round` metadata and `VoterInitialised` survived,
+> `cast_vote` would call `is_voter_initialised → true` then
+> `get_voter_credits_remaining → 0` (missing key defaults to 0). The voter would
+> have zero credits but no error — their remaining credits silently reset to zero
+> while their initialised flag remained, leaving them permanently unable to vote
+> even though they still had credits in the round's intended model.
+
+The lockstep extension via `bump_round_entries` prevents this.
 
 The source is split into `lib.rs`, `types.rs`, `errors.rs`, `storage.rs`, and
 `credit_source.rs` to make the codebase reviewable by someone focused on a

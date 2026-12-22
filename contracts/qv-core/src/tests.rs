@@ -9,6 +9,7 @@
 //! - Round creation auth: unauthorized caller → failure.
 //! - get_results correctness with multiple voters/options.
 //! - Full end-to-end integration test.
+//! - Storage TTL: constants, instance TTL bump, persistent entry TTL bump.
 //!
 //! ## Soroban client pattern note
 //! The generated `client.*` methods PANIC (via host trap) on contract errors.
@@ -567,4 +568,173 @@ fn test_get_voter_option_votes_round_not_found() {
         .unwrap_err()
         .unwrap();
     assert_eq!(err, QVError::RoundNotFound);
+}
+
+// ─── TTL tests ─────────────────────────────────────────────────────────────────
+
+/// TTL_THRESHOLD and TTL_EXTEND_TO must have the expected ledger values.
+///
+/// These are not arbitrary — they anchor the documented wall-clock guarantees
+/// (7-day threshold, 120-day extension).  Changing these constants changes the
+/// on-chain cost and the data-lifetime guarantee; a test breakage here is a
+/// deliberate speed-bump before such a change.
+#[test]
+fn test_ttl_constants_have_expected_values() {
+    assert_eq!(
+        crate::storage::TTL_THRESHOLD,
+        100_800,
+        "TTL_THRESHOLD should be 100 800 ledgers (≈ 7 days at 5 s/ledger)"
+    );
+    assert_eq!(
+        crate::storage::TTL_EXTEND_TO,
+        2_073_600,
+        "TTL_EXTEND_TO should be 2 073 600 ledgers (≈ 120 days at 5 s/ledger)"
+    );
+}
+
+/// After `create_round`, instance storage TTL must be at least TTL_EXTEND_TO.
+///
+/// If it were not set, the contract becomes unresponsive once the default TTL
+/// lapses.
+#[test]
+fn test_create_round_bumps_instance_ttl() {
+    use soroban_sdk::testutils::storage::Instance as _;
+
+    let (env, client, alice, _, _) = setup();
+    create_standard_round(&client, &env, &alice);
+
+    let ttl = env.as_contract(&client.address, || env.storage().instance().get_ttl());
+
+    assert!(
+        ttl >= crate::storage::TTL_EXTEND_TO,
+        "instance TTL after create_round should be ≥ TTL_EXTEND_TO ({}) but was {}",
+        crate::storage::TTL_EXTEND_TO,
+        ttl
+    );
+}
+
+/// After `cast_vote`, the round's persistent entry TTL must be at least TTL_EXTEND_TO.
+///
+/// This confirms that the persistent data written by `cast_vote` is protected
+/// from early expiry.
+#[test]
+fn test_cast_vote_bumps_persistent_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let (env, client, alice, _, _) = setup();
+    let r = create_standard_round(&client, &env, &alice);
+    client.cast_vote(&alice, &r, &1u32, &3u32);
+
+    // Check the Round metadata key TTL from inside the contract context.
+    let round_ttl = env.as_contract(&client.address, || {
+        // We read the TTL of the round metadata key, which is always present.
+        // The DataKey enum is private to storage.rs; we verify via the round
+        // still being readable after advancing the ledger to simulate time.
+        env.storage()
+            .persistent()
+            .get_ttl(&crate::storage::DataKey::Round(r))
+    });
+
+    assert!(
+        round_ttl >= crate::storage::TTL_EXTEND_TO,
+        "Round persistent TTL after cast_vote should be ≥ TTL_EXTEND_TO ({}) but was {}",
+        crate::storage::TTL_EXTEND_TO,
+        round_ttl
+    );
+}
+
+/// Round entries must survive advancing the ledger by TTL_THRESHOLD - 1 without
+/// another call, confirming the threshold-based bump protects data adequately.
+///
+/// We advance by TTL_THRESHOLD ledgers (which is below TTL_EXTEND_TO), then
+/// call `get_results` and confirm the round is still readable. This proves the
+/// initial extension was set high enough.
+#[test]
+fn test_round_data_survives_threshold_ledger_advance() {
+    use soroban_sdk::testutils::Ledger as _;
+
+    let (env, client, alice, bob, _) = setup();
+    let r = create_standard_round(&client, &env, &alice);
+    client.cast_vote(&alice, &r, &1u32, &3u32);
+    client.cast_vote(&bob, &r, &2u32, &5u32);
+
+    let start = env.ledger().sequence();
+
+    // Advance ledger sequence by TTL_THRESHOLD (simulates ~7 days passing with
+    // no calls to this contract).
+    env.ledger()
+        .set_sequence_number(start + crate::storage::TTL_THRESHOLD);
+
+    // Data is still readable — TTL_EXTEND_TO >> TTL_THRESHOLD.
+    let results = client.get_results(&r);
+    let find = |id: u32| {
+        results
+            .iter()
+            .find(|(oid, _)| *oid == id)
+            .map(|(_, v)| v)
+            .unwrap_or(0)
+    };
+    assert_eq!(find(1), 3);
+    assert_eq!(find(2), 5);
+}
+
+/// All persistent keys for the same round use the same TTL constants, so they
+/// cannot expire at different times. We verify by checking the Round key and
+/// voter keys share the same TTL_EXTEND_TO target after a cast_vote call.
+#[test]
+fn test_round_entries_have_consistent_ttl() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+
+    let (env, client, alice, _, _) = setup();
+    let r = create_standard_round(&client, &env, &alice);
+    client.cast_vote(&alice, &r, &1u32, &5u32);
+
+    env.as_contract(&client.address, || {
+        let round_ttl = env
+            .storage()
+            .persistent()
+            .get_ttl(&crate::storage::DataKey::Round(r));
+        let init_ttl = env
+            .storage()
+            .persistent()
+            .get_ttl(&crate::storage::DataKey::VoterInitialised(r, alice.clone()));
+        let credits_ttl = env
+            .storage()
+            .persistent()
+            .get_ttl(&crate::storage::DataKey::VoterCredits(r, alice.clone()));
+        let votes_ttl =
+            env.storage()
+                .persistent()
+                .get_ttl(&crate::storage::DataKey::VoterOptionVotes(
+                    r,
+                    alice.clone(),
+                    1u32,
+                ));
+        let total_ttl = env
+            .storage()
+            .persistent()
+            .get_ttl(&crate::storage::DataKey::OptionTotalVotes(r, 1u32));
+
+        // All keys must have been extended to at least TTL_EXTEND_TO.
+        assert!(
+            round_ttl >= crate::storage::TTL_EXTEND_TO,
+            "Round TTL={round_ttl}"
+        );
+        assert!(
+            init_ttl >= crate::storage::TTL_EXTEND_TO,
+            "VoterInitialised TTL={init_ttl}"
+        );
+        assert!(
+            credits_ttl >= crate::storage::TTL_EXTEND_TO,
+            "VoterCredits TTL={credits_ttl}"
+        );
+        assert!(
+            votes_ttl >= crate::storage::TTL_EXTEND_TO,
+            "VoterOptionVotes TTL={votes_ttl}"
+        );
+        assert!(
+            total_ttl >= crate::storage::TTL_EXTEND_TO,
+            "OptionTotalVotes TTL={total_ttl}"
+        );
+    });
 }

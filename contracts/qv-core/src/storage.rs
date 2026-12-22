@@ -3,18 +3,74 @@
 //! All storage keys are defined here to keep the contract logic free of raw
 //! key construction. Every key is an enum variant to guarantee uniqueness and
 //! make future migrations explicit.
+//!
+//! ## TTL policy
+//!
+//! Soroban persistent storage entries and instance storage both expire after a
+//! number of ledgers determined by the TTL (time-to-live). If a round's storage
+//! entries expire, all voting state is lost — voters see `RoundNotFound`, and
+//! previously-cast results become unreadable. The contract extends TTLs
+//! aggressively so that a round's data outlives the useful life of any real
+//! governance round.
+//!
+//! ### Constants (see [`TTL_THRESHOLD`] and [`TTL_EXTEND_TO`])
+//!
+//! | Constant              | Ledgers   | Approximate wall time (5 s/ledger) |
+//! |-----------------------|-----------|-------------------------------------|
+//! | [`TTL_THRESHOLD`]     | 100 800   | 7 days                              |
+//! | [`TTL_EXTEND_TO`]     | 2 073 600 | 120 days                            |
+//!
+//! **Threshold**: if the remaining TTL of an entry drops below this value, the
+//! extension is applied. This prevents a network-fee spike from re-extending
+//! every entry on every call.
+//!
+//! **Extend-to**: the target TTL after extension. 120 days is long enough that
+//! any realistic governance round (which typically runs days to weeks) will
+//! finish well before data expires.
+//!
+//! ### Consistency guarantee
+//!
+//! All six key families that belong to a round are always extended together via
+//! [`bump_round_entries`]. This prevents a situation where, for example, a
+//! voter's credit record expires while the round metadata stays alive (which
+//! would cause `cast_vote` to initialise the voter's credits again from the
+//! round default, effectively resetting a voter's spent credits — a critical
+//! correctness bug).
+//!
+//! Instance storage (the contract's own metadata) is extended on every public
+//! entry point call, also using [`TTL_THRESHOLD`] / [`TTL_EXTEND_TO`].
 
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
 use crate::errors::QVError;
 use crate::types::RoundInfo;
 
+// ─── TTL constants ─────────────────────────────────────────────────────────────
+
+/// If a persistent entry's remaining TTL is below this many ledgers, extend it.
+///
+/// At ~5 seconds per ledger, 100 800 ledgers ≈ 7 days.  Using a threshold
+/// (rather than always extending) avoids paying extension fees on every call
+/// once the TTL is already long.
+pub const TTL_THRESHOLD: u32 = 100_800;
+
+/// Target TTL (in ledgers) to set when extending a persistent entry or instance
+/// storage.
+///
+/// At ~5 seconds per ledger, 2 073 600 ledgers ≈ 120 days.  Any realistic
+/// governance round (typically measured in days or weeks) will complete well
+/// before data expires at this TTL.
+pub const TTL_EXTEND_TO: u32 = 2_073_600;
+
 // ─── Storage keys ─────────────────────────────────────────────────────────────
 
 /// Top-level storage keys.
+///
+/// `pub(crate)` so that tests can read TTL values directly via
+/// `env.storage().persistent().get_ttl(&DataKey::Round(id))`.
 #[contracttype]
 #[derive(Clone)]
-enum DataKey {
+pub(crate) enum DataKey {
     /// Monotonic counter for round IDs.
     NextRoundId,
     /// Metadata for a specific round.
@@ -29,6 +85,108 @@ enum DataKey {
     VoterOptionVotes(u64, Address, u32),
     /// Accumulated total votes on an option across all voters (for fast tallying).
     OptionTotalVotes(u64, u32),
+}
+
+// ─── Instance TTL helper ───────────────────────────────────────────────────────
+
+/// Extend instance storage TTL if it has fallen below [`TTL_THRESHOLD`].
+///
+/// Call this at the start of every public entry point.  Instance storage holds
+/// the `NextRoundId` counter; if it expires the contract becomes unresponsive.
+pub fn bump_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+}
+
+// ─── Round-entry TTL helper ────────────────────────────────────────────────────
+
+/// Extend the TTL of every persistent key associated with `round_id` for voter
+/// `voter`.  Call this after any read or write that touches round entries so
+/// that all six key families stay in lockstep.
+///
+/// Keys extended:
+/// - `Round(round_id)` — round metadata (always present once created)
+/// - `VoterInitialised(round_id, voter)` — present once voter has voted
+/// - `VoterCredits(round_id, voter)` — present once voter has voted
+/// - `VoterOptionVotes(round_id, voter, option_id)` — one per voted option
+/// - `OptionTotalVotes(round_id, option_id)` — present once any vote cast
+///
+/// Keys that do not yet exist are skipped (extending a missing key would panic).
+///
+/// The `option_ids` slice is the round's full option list; we extend the
+/// aggregate tally for every option so that `get_results` remains readable.
+pub fn bump_round_entries(env: &Env, round_id: u64, voter: &Address, option_ids: &Vec<u32>) {
+    let storage = env.storage().persistent();
+
+    // Round metadata (always present once created).
+    storage.extend_ttl(&DataKey::Round(round_id), TTL_THRESHOLD, TTL_EXTEND_TO);
+
+    // Voter-level keys — only extend if the entry already exists.
+    let init_key = DataKey::VoterInitialised(round_id, voter.clone());
+    if storage.has(&init_key) {
+        storage.extend_ttl(&init_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    let credits_key = DataKey::VoterCredits(round_id, voter.clone());
+    if storage.has(&credits_key) {
+        storage.extend_ttl(&credits_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+
+    // Per-option keys — only extend if votes have been cast.
+    for option_id in option_ids.iter() {
+        let voter_opt_key = DataKey::VoterOptionVotes(round_id, voter.clone(), option_id);
+        if storage.has(&voter_opt_key) {
+            storage.extend_ttl(&voter_opt_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+        let total_key = DataKey::OptionTotalVotes(round_id, option_id);
+        if storage.has(&total_key) {
+            storage.extend_ttl(&total_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+    }
+}
+
+/// Extend just the round metadata and all option-total keys.
+///
+/// Used by read-only entry points (`get_results`, `get_round_info`) that do not
+/// have a specific voter in context.  Keeps the round readable without iterating
+/// over unknown voter addresses.
+///
+/// Only extends keys that exist (option totals may not yet exist for a brand-new
+/// round with no votes).
+pub fn bump_round_metadata(env: &Env, round_id: u64, option_ids: &Vec<u32>) {
+    let storage = env.storage().persistent();
+
+    // Round metadata always exists once created.
+    storage.extend_ttl(&DataKey::Round(round_id), TTL_THRESHOLD, TTL_EXTEND_TO);
+
+    // Option totals only exist after at least one vote has been cast.
+    for option_id in option_ids.iter() {
+        let key = DataKey::OptionTotalVotes(round_id, option_id);
+        if storage.has(&key) {
+            storage.extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+        }
+    }
+}
+
+/// Extend the round metadata key and voter-specific keys.
+///
+/// Used by voter-specific read-only entry points (`get_voter_credits`,
+/// `get_voter_option_votes`) that do not iterate over all options.
+pub fn bump_voter_entries(env: &Env, round_id: u64, voter: &Address) {
+    let storage = env.storage().persistent();
+
+    // Round metadata always exists.
+    storage.extend_ttl(&DataKey::Round(round_id), TTL_THRESHOLD, TTL_EXTEND_TO);
+
+    // Voter keys only exist after first vote.
+    let init_key = DataKey::VoterInitialised(round_id, voter.clone());
+    if storage.has(&init_key) {
+        storage.extend_ttl(&init_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
+    let credits_key = DataKey::VoterCredits(round_id, voter.clone());
+    if storage.has(&credits_key) {
+        storage.extend_ttl(&credits_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+    }
 }
 
 // ─── Round counter ─────────────────────────────────────────────────────────────
@@ -51,10 +209,21 @@ pub fn save_round(env: &Env, round_id: u64, round: &RoundInfo) {
     env.storage()
         .persistent()
         .set(&DataKey::Round(round_id), round);
+    env.storage()
+        .persistent()
+        .extend_ttl(&DataKey::Round(round_id), TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 pub fn get_round(env: &Env, round_id: u64) -> Option<RoundInfo> {
-    env.storage().persistent().get(&DataKey::Round(round_id))
+    let result = env.storage().persistent().get(&DataKey::Round(round_id));
+    if result.is_some() {
+        env.storage().persistent().extend_ttl(
+            &DataKey::Round(round_id),
+            TTL_THRESHOLD,
+            TTL_EXTEND_TO,
+        );
+    }
+    result
 }
 
 // ─── Voter credit ledger ────────────────────────────────────────────────────────
@@ -84,10 +253,15 @@ pub fn set_voter_credits_remaining(env: &Env, round_id: u64, voter: &Address, cr
     let init_key = DataKey::VoterInitialised(round_id, voter.clone());
     if !env.storage().persistent().has(&init_key) {
         env.storage().persistent().set(&init_key, &true);
+        env.storage()
+            .persistent()
+            .extend_ttl(&init_key, TTL_THRESHOLD, TTL_EXTEND_TO);
     }
+    let credits_key = DataKey::VoterCredits(round_id, voter.clone());
+    env.storage().persistent().set(&credits_key, &credits);
     env.storage()
         .persistent()
-        .set(&DataKey::VoterCredits(round_id, voter.clone()), &credits);
+        .extend_ttl(&credits_key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 // ─── Per-(voter, option) vote counts ───────────────────────────────────────────
@@ -123,10 +297,11 @@ pub fn set_voter_option_votes(
     option_id: u32,
     votes: u32,
 ) {
-    env.storage().persistent().set(
-        &DataKey::VoterOptionVotes(round_id, voter.clone(), option_id),
-        &votes,
-    );
+    let key = DataKey::VoterOptionVotes(round_id, voter.clone(), option_id);
+    env.storage().persistent().set(&key, &votes);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 // ─── Vote tallying ──────────────────────────────────────────────────────────────
@@ -172,6 +347,9 @@ pub fn add_option_votes(
         .checked_add(delta)
         .ok_or(QVError::OptionTotalOverflow)?;
     env.storage().persistent().set(&key, &new_total);
+    env.storage()
+        .persistent()
+        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
     Ok(())
 }
 

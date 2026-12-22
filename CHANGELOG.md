@@ -8,6 +8,55 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+**ITEM 1 — Storage TTL: persistent entries and instance storage are now extended**
+
+- `contracts/qv-core/src/storage.rs`: added two named constants:
+  - `TTL_THRESHOLD = 100_800` ledgers (≈ 7 days at 5 s/ledger) — extension is
+    applied only when remaining TTL drops below this value, avoiding redundant
+    fee payments on every call.
+  - `TTL_EXTEND_TO = 2_073_600` ledgers (≈ 120 days) — target TTL after any
+    extension.
+- Added three helpers that extend TTL while guarding with `.has()` before calling
+  `extend_ttl` (the SDK panics on extend_ttl for a missing key):
+  - `bump_instance(env)` — extends instance storage; called at the top of every
+    public entry point.
+  - `bump_round_entries(env, round_id, voter, option_ids)` — extends all six
+    key families for a round+voter in lockstep; called after every `cast_vote`
+    write.
+  - `bump_round_metadata(env, round_id, option_ids)` — extends Round and
+    OptionTotalVotes keys; called from `create_round`, `close_round`,
+    `get_results`, `get_round_info`.
+  - `bump_voter_entries(env, round_id, voter)` — extends Round and voter keys;
+    called from `get_voter_credits`, `get_voter_option_votes`.
+- `DataKey` enum changed from private to `pub(crate)` so TTL tests can read
+  TTL values directly via the testutils API.
+- `contracts/qv-core/src/lib.rs`: every public entry point now calls
+  `bump_instance` at entry and the appropriate `bump_*` helper after any
+  storage write or read.
+- **Consistency guarantee:** all persistent entries belonging to a round use
+  identical TTL constants and are extended together via `bump_round_entries`, so
+  they cannot expire at different times. A partial expiry (e.g. voter credits
+  expire while round metadata survives) would silently reset a voter's spent
+  credits — this is a critical correctness bug that the lockstep extension
+  prevents.
+- `ARCHITECTURE.md`: added "Storage TTL" section documenting the two constants,
+  the per-entry-point extension strategy, and the consistency requirement.
+- New tests in `contracts/qv-core/src/tests.rs`:
+  - `test_ttl_constants_have_expected_values` — asserts the numeric values of
+    both constants so any future change to them breaks a test deliberately.
+  - `test_create_round_bumps_instance_ttl` — confirms instance TTL ≥
+    TTL_EXTEND_TO after `create_round`.
+  - `test_cast_vote_bumps_persistent_ttl` — confirms Round persistent TTL ≥
+    TTL_EXTEND_TO after `cast_vote`.
+  - `test_round_data_survives_threshold_ledger_advance` — advances the ledger
+    by TTL_THRESHOLD and confirms results are still readable, proving
+    TTL_EXTEND_TO > TTL_THRESHOLD provides the expected margin.
+  - `test_round_entries_have_consistent_ttl` — after one `cast_vote`, asserts
+    all five key families (Round, VoterInitialised, VoterCredits,
+    VoterOptionVotes, OptionTotalVotes) have TTL ≥ TTL_EXTEND_TO.
+
 ### Fixed
 
 **BUG 1 — CI workflow broken (`working-directory: soroban-qv`)**

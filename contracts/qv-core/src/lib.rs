@@ -38,9 +38,9 @@ pub use types::{RoundInfo, RoundState, VoteRecord};
 use soroban_sdk::{contract, contractimpl, symbol_short, Address, Env, Vec};
 
 use storage::{
-    add_option_votes, get_round, get_voter_credits_remaining, get_voter_option_votes,
-    is_voter_initialised, next_round_id, save_round, set_voter_credits_remaining,
-    set_voter_option_votes,
+    add_option_votes, bump_instance, bump_round_entries, bump_round_metadata, bump_voter_entries,
+    get_round, get_voter_credits_remaining, get_voter_option_votes, is_voter_initialised,
+    next_round_id, save_round, set_voter_credits_remaining, set_voter_option_votes,
 };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -89,6 +89,7 @@ impl QVContract {
         option_ids: Vec<u32>,
         credits_per_voter: u64,
     ) -> Result<u64, QVError> {
+        bump_instance(&env);
         admin.require_auth();
 
         if option_ids.is_empty() {
@@ -122,6 +123,9 @@ impl QVContract {
 
         save_round(&env, round_id, &round);
 
+        // Extend TTL for the new round's metadata entry now that it exists.
+        bump_round_metadata(&env, round_id, &round.option_ids);
+
         env.events()
             .publish((symbol_short!("qv"), symbol_short!("created")), round_id);
 
@@ -137,6 +141,7 @@ impl QVContract {
     /// * [`QVError::RoundNotOpen`]  – Round is already closed.
     /// * [`QVError::Unauthorized`]  – Caller is not the round admin.
     pub fn close_round(env: Env, admin: Address, round_id: u64) -> Result<(), QVError> {
+        bump_instance(&env);
         admin.require_auth();
 
         let mut round = get_round(&env, round_id).ok_or(QVError::RoundNotFound)?;
@@ -150,6 +155,9 @@ impl QVContract {
 
         round.state = RoundState::Closed;
         save_round(&env, round_id, &round);
+
+        // Keep the round's storage alive after close so results remain readable.
+        bump_round_metadata(&env, round_id, &round.option_ids);
 
         env.events()
             .publish((symbol_short!("qv"), symbol_short!("closed")), round_id);
@@ -198,6 +206,7 @@ impl QVContract {
         option_id: u32,
         num_votes: u32,
     ) -> Result<(), QVError> {
+        bump_instance(&env);
         voter.require_auth();
 
         if num_votes == 0 {
@@ -260,6 +269,10 @@ impl QVContract {
         // Update the option's running total (delta = num_votes, not new_total).
         add_option_votes(&env, round_id, option_id, num_votes)?;
 
+        // Extend TTL for all entries touched in this round so none can expire
+        // while the others remain alive (which would corrupt the voting state).
+        bump_round_entries(&env, round_id, &voter, &round.option_ids);
+
         env.events().publish(
             (symbol_short!("qv"), symbol_short!("vote")),
             (round_id, option_id, voter, num_votes),
@@ -281,7 +294,9 @@ impl QVContract {
     /// # Errors
     /// * [`QVError::RoundNotFound`] – No round with `round_id`.
     pub fn get_results(env: Env, round_id: u64) -> Result<Vec<(u32, u32)>, QVError> {
+        bump_instance(&env);
         let round = get_round(&env, round_id).ok_or(QVError::RoundNotFound)?;
+        bump_round_metadata(&env, round_id, &round.option_ids);
         Ok(storage::tally_votes(&env, round_id, &round.option_ids))
     }
 
@@ -290,7 +305,10 @@ impl QVContract {
     /// # Errors
     /// * [`QVError::RoundNotFound`] – No round with `round_id`.
     pub fn get_round_info(env: Env, round_id: u64) -> Result<RoundInfo, QVError> {
-        get_round(&env, round_id).ok_or(QVError::RoundNotFound)
+        bump_instance(&env);
+        let round = get_round(&env, round_id).ok_or(QVError::RoundNotFound)?;
+        bump_round_metadata(&env, round_id, &round.option_ids);
+        Ok(round)
     }
 
     /// Return the remaining voice credits for a voter in a round.
@@ -301,7 +319,9 @@ impl QVContract {
     /// # Errors
     /// * [`QVError::RoundNotFound`] – No round with `round_id`.
     pub fn get_voter_credits(env: Env, round_id: u64, voter: Address) -> Result<u64, QVError> {
+        bump_instance(&env);
         let round = get_round(&env, round_id).ok_or(QVError::RoundNotFound)?;
+        bump_voter_entries(&env, round_id, &voter);
         if is_voter_initialised(&env, round_id, &voter) {
             Ok(get_voter_credits_remaining(&env, round_id, &voter))
         } else {
@@ -322,9 +342,11 @@ impl QVContract {
         voter: Address,
         option_id: u32,
     ) -> Result<u32, QVError> {
+        bump_instance(&env);
         // Confirm the round exists before querying (consistent error behaviour
         // with the other getters — avoids silently returning 0 for bogus IDs).
         get_round(&env, round_id).ok_or(QVError::RoundNotFound)?;
+        bump_voter_entries(&env, round_id, &voter);
         Ok(storage::get_voter_option_votes(
             &env, round_id, &voter, option_id,
         ))
