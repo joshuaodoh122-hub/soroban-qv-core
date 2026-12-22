@@ -6,18 +6,21 @@
 //!
 //! ## TTL policy
 //!
-//! Soroban persistent storage entries and instance storage both expire after a
-//! number of ledgers determined by the TTL (time-to-live). If a round's storage
-//! entries expire, all voting state is lost — voters see `RoundNotFound`, and
-//! previously-cast results become unreadable. The contract extends TTLs
-//! aggressively so that a round's data outlives the useful life of any real
-//! governance round.
+//! Soroban persistent and instance storage entries have a TTL (time-to-live),
+//! measured in ledgers. When a persistent or instance entry's TTL reaches zero
+//! the entry is **archived** — it is removed from the live ledger state but
+//! retained off-chain and can be restored by a subsequent `InvokeHostFunction`
+//! operation (automatic, via simulation) or a manual `RestoreFootprintOp`.
+//! Restored entries are accessible again immediately but start at the minimum
+//! TTL, so the contract would need to extend them again. The contract extends
+//! TTLs aggressively to avoid any round's data needing restoration during the
+//! useful life of a governance round.
 //!
 //! ### Constants (see [`TTL_THRESHOLD`] and [`TTL_EXTEND_TO`])
 //!
 //! | Constant              | Ledgers   | Approximate wall time (5 s/ledger) |
 //! |-----------------------|-----------|-------------------------------------|
-//! | [`TTL_THRESHOLD`]     | 100 800   | 7 days                              |
+//! | [`TTL_THRESHOLD`]     | 120 960   | 7 days                              |
 //! | [`TTL_EXTEND_TO`]     | 2 073 600 | 120 days                            |
 //!
 //! **Threshold**: if the remaining TTL of an entry drops below this value, the
@@ -26,16 +29,16 @@
 //!
 //! **Extend-to**: the target TTL after extension. 120 days is long enough that
 //! any realistic governance round (which typically runs days to weeks) will
-//! finish well before data expires.
+//! finish well before data needs to be restored.
 //!
 //! ### Consistency guarantee
 //!
 //! All six key families that belong to a round are always extended together via
 //! [`bump_round_entries`]. This prevents a situation where, for example, a
-//! voter's credit record expires while the round metadata stays alive (which
-//! would cause `cast_vote` to initialise the voter's credits again from the
-//! round default, effectively resetting a voter's spent credits — a critical
-//! correctness bug).
+//! voter's credit record is archived while the round metadata stays live (which
+//! would cause `cast_vote` to see `is_voter_initialised → true` then
+//! `get_voter_credits_remaining → 0` from the missing key's default — the voter
+//! would have zero credits but no error, a critical correctness bug).
 //!
 //! Instance storage (the contract's own metadata) is extended on every public
 //! entry point call, also using [`TTL_THRESHOLD`] / [`TTL_EXTEND_TO`].
@@ -49,17 +52,17 @@ use soroban_qv_interface::RoundInfo;
 
 /// If a persistent entry's remaining TTL is below this many ledgers, extend it.
 ///
-/// At ~5 seconds per ledger, 100 800 ledgers ≈ 7 days.  Using a threshold
+/// At ~5 seconds per ledger, 120 960 ledgers ≈ 7 days.  Using a threshold
 /// (rather than always extending) avoids paying extension fees on every call
 /// once the TTL is already long.
-pub const TTL_THRESHOLD: u32 = 100_800;
+pub const TTL_THRESHOLD: u32 = 120_960;
 
 /// Target TTL (in ledgers) to set when extending a persistent entry or instance
 /// storage.
 ///
 /// At ~5 seconds per ledger, 2 073 600 ledgers ≈ 120 days.  Any realistic
 /// governance round (typically measured in days or weeks) will complete well
-/// before data expires at this TTL.
+/// before data needs to be restored at this TTL.
 pub const TTL_EXTEND_TO: u32 = 2_073_600;
 
 // ─── Storage keys ─────────────────────────────────────────────────────────────

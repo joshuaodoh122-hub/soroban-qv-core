@@ -181,37 +181,45 @@ keys (which Soroban does not support with prefix scans).
 
 ### Why TTL matters
 
-Soroban persistent storage entries and instance storage both expire after a
-configurable TTL (time-to-live), measured in ledgers. When an entry expires it
-is deleted from the ledger state. If a round's storage entries expire, all
-voting state is permanently lost — callers would see `RoundNotFound`, previously-
-cast votes would vanish, and results could not be read.
+Soroban persistent and instance storage entries have a TTL (time-to-live),
+measured in ledgers. When a persistent or instance entry's TTL reaches zero,
+the entry is **archived** — removed from the live ledger state but retained
+off-chain. An archived entry can be restored by a subsequent `InvokeHostFunction`
+operation (usually automatic, via RPC simulation) or a manual `RestoreFootprintOp`.
+Restored entries resume from the minimum TTL, so the contract would need to
+extend them again. The contract extends TTLs aggressively to keep all round data
+in the live state for the full useful life of any realistic governance round,
+avoiding the latency and extra fees of restoration.
 
 ### Constants
 
 | Constant        | Ledgers   | Approximate wall time (5 s/ledger) | Purpose                        |
 |-----------------|-----------|------------------------------------|--------------------------------|
-| `TTL_THRESHOLD` | 100 800   | 7 days                             | Trigger extension only when TTL drops below this |
+| `TTL_THRESHOLD` | 120 960   | 7 days                             | Trigger extension only when TTL drops below this |
 | `TTL_EXTEND_TO` | 2 073 600 | 120 days                           | Target TTL after any extension |
 
 The threshold-based approach avoids paying extension fees on every call when the
 TTL is already long. The 120-day target is long enough that any realistic
-governance round (days to weeks) will finish well before data expires.
+governance round (days to weeks) will finish well before data needs restoration.
 
 ### Extension strategy
 
 Every public entry point calls `bump_instance(&env)` first, which extends the
-contract instance storage TTL. If instance storage expires the contract becomes
-completely unresponsive.
+contract instance storage TTL. If instance storage is archived the contract
+becomes completely unresponsive.
 
 After any write or read of round-specific data, the appropriate helper is called:
 
 - **`bump_round_entries`** — called by `cast_vote` after writing all entries.
-  Extends the Round key plus all voter-specific and option-total keys that exist.
+  Extends the following keys for the given `round_id` and `voter`:
+  `Round`, `VoterInitialised`, `VoterCredits`, `VoterOptionVotes` (all options),
+  `OptionTotalVotes` (all options).
 - **`bump_round_metadata`** — called by `create_round`, `close_round`,
-  `get_results`, `get_round_info`. Extends the Round key and option totals.
+  `get_results`, `get_round_info`. Extends `Round` and `OptionTotalVotes`
+  (all options). No voter keys.
 - **`bump_voter_entries`** — called by `get_voter_credits`,
-  `get_voter_option_votes`. Extends the Round key and voter-specific keys.
+  `get_voter_option_votes`. Extends `Round`, `VoterInitialised`, and
+  `VoterCredits` for the given voter. No option-total keys.
 
 All helpers guard with `.has()` before calling `extend_ttl`, because the SDK
 panics if `extend_ttl` is called on a key that doesn't exist yet (e.g., option
@@ -219,18 +227,21 @@ totals before any votes are cast).
 
 ### Consistency requirement
 
-All six key families for a round share identical TTL constants and are extended
-together by `bump_round_entries`. This prevents a partial expiry, which would be
-a silent correctness bug:
+All six key families for a round share identical TTL constants and are all
+extended by `bump_round_entries` (called on every `cast_vote`). This prevents
+a partial archival, which would be a silent correctness bug:
 
-> If `VoterCredits` expired while `Round` metadata and `VoterInitialised` survived,
-> `cast_vote` would call `is_voter_initialised → true` then
+> If `VoterCredits` were archived while `Round` metadata and `VoterInitialised`
+> remained live, `cast_vote` would call `is_voter_initialised → true` then
 > `get_voter_credits_remaining → 0` (missing key defaults to 0). The voter would
-> have zero credits but no error — their remaining credits silently reset to zero
-> while their initialised flag remained, leaving them permanently unable to vote
-> even though they still had credits in the round's intended model.
+> have zero credits but no error — a silent bug that would leave them permanently
+> unable to vote even though they had credits in the round's intended model.
+> Restoration would recover the data, but the contract would need to handle the
+> archived-entry case explicitly rather than relying on automatic restoration
+> having already happened before the call.
 
-The lockstep extension via `bump_round_entries` prevents this.
+The lockstep extension via `bump_round_entries` prevents this by ensuring all
+keys remain in the live state together for the duration of the round.
 
 The source is split into `lib.rs`, `types.rs`, `errors.rs`, `storage.rs`, and
 `credit_source.rs` to make the codebase reviewable by someone focused on a
