@@ -225,26 +225,27 @@ All helpers guard with `.has()` before calling `extend_ttl`, because the SDK
 panics if `extend_ttl` is called on a key that doesn't exist yet (e.g., option
 totals before any votes are cast).
 
-### Consistency requirement
+---
 
-All six key families for a round share identical TTL constants and are all
-extended by `bump_round_entries` (called on every `cast_vote`). This prevents
-a partial archival, which would be a silent correctness bug:
+## Source layout
 
-> If `VoterCredits` were archived while `Round` metadata and `VoterInitialised`
-> remained live, `cast_vote` would call `is_voter_initialised → true` then
-> `get_voter_credits_remaining → 0` (missing key defaults to 0). The voter would
-> have zero credits but no error — a silent bug that would leave them permanently
-> unable to vote even though they had credits in the round's intended model.
-> Restoration would recover the data, but the contract would need to handle the
-> archived-entry case explicitly rather than relying on automatic restoration
-> having already happened before the call.
+```
+contracts/
+├── qv-interface/        # Shared types and cross-contract client trait (rlib only)
+│   └── src/lib.rs       #   QVError, RoundState, RoundInfo, VoteRecord,
+│                        #   QVCoreInterface trait → generates QVCoreClient
+└── qv-core/             # Core QV contract (cdylib + rlib)
+    └── src/
+        ├── lib.rs           # Contract entry points; re-exports types from qv-interface
+        ├── storage.rs       # All storage keys and TTL helpers
+        ├── credit_source.rs # CreditSource trait stub (v2 roadmap)
+        └── tests.rs         # Comprehensive tests
+examples/
+└── grant-vote/          # Example: grant proposal voting (depends on qv-interface)
+```
 
-The lockstep extension via `bump_round_entries` prevents this by ensuring all
-keys remain in the live state together for the duration of the round.
-
-The source is split into `lib.rs`, `types.rs`, `errors.rs`, `storage.rs`, and
-`credit_source.rs` to make the codebase reviewable by someone focused on a
-specific concern (e.g., a security auditor can read `errors.rs` and `storage.rs`
-independently). This is a deliberate choice for a boilerplate intended to be
-audited and forked.
+`qv-interface` is `crate-type = ["rlib"]` only — it never produces a `cdylib`
+and contains no `#[contract]` or `#[contractimpl]` items. This prevents its
+entry-point symbols from leaking into consumer WASM binaries. `qv-core` and
+`grant-vote` both depend on `qv-interface` for the shared types; `grant-vote`
+only depends on `qv-core` in `[dev-dependencies]` (for test setup).

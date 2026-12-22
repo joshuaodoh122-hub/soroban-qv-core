@@ -678,9 +678,9 @@ fn test_round_data_survives_threshold_ledger_advance() {
     assert_eq!(find(2), 5);
 }
 
-/// All persistent keys for the same round use the same TTL constants, so they
-/// cannot expire at different times. We verify by checking the Round key and
-/// voter keys share the same TTL_EXTEND_TO target after a cast_vote call.
+/// After `cast_vote`, the round key and all five per-vote keys for the calling
+/// voter are all extended to at least TTL_EXTEND_TO. This confirms that
+/// `bump_round_entries` touches each key it is documented to touch.
 #[test]
 fn test_round_entries_have_consistent_ttl() {
     use soroban_sdk::testutils::storage::Persistent as _;

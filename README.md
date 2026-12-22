@@ -239,11 +239,13 @@ Genuinely planned, not aspirational filler:
 ```
 soroban-qv-core/
 ├── contracts/
+│   ├── qv-interface/    # Shared types and cross-contract client trait (rlib only)
+│   │   └── src/
+│   │       └── lib.rs          # QVError, RoundState, RoundInfo, VoteRecord,
+│   │                           # QVCoreInterface trait → generates QVCoreClient
 │   └── qv-core/         # Core QV contract (integrate this)
 │       └── src/
 │           ├── lib.rs          # Contract entry points
-│           ├── types.rs        # RoundInfo, RoundState, VoteRecord
-│           ├── errors.rs       # QVError enum
 │           ├── storage.rs      # All ledger key/storage helpers
 │           ├── credit_source.rs # CreditSource trait stub
 │           └── tests.rs        # Comprehensive tests
