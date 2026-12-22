@@ -27,8 +27,8 @@ test source.
 | Claim | Evidence |
 |-------|----------|
 | Alice: 7 votes on B costs 49, 1 vote on A costs 1, spent 50 | `test_e2e_grant_proposal_round` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
-| Bob: 5+5 votes costs 50 total | `test_voter_can_split_across_options` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
-| Carol: first 3 votes cost 9, next 4 cost 40 (7²−3²=40) | `test_accumulated_votes_same_option_marginal_cost` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
+| Bob: 5 votes on B + 5 votes on C costs 50 total | `test_e2e_grant_proposal_round` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
+| Carol: first 3 votes on C cost 9, next 4 cost 40 (7²−3²=40) | `test_e2e_grant_proposal_round` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
 | Final tally A=1, B=12, C=12 | `test_e2e_grant_proposal_round` in `contracts/qv-core/src/tests.rs`; `docs/testnet-run.md` |
 
 ### Accumulation: no discount by splitting calls
@@ -43,7 +43,7 @@ test source.
 |-------|----------|
 | `create_round` returns a monotonically increasing `round_id` | `test_round_ids_are_monotonically_increasing` in `contracts/qv-core/src/tests.rs` |
 | `cast_vote` accumulates; cost is `new_total²−old_total²` | `test_accumulated_votes_same_option_marginal_cost` in `contracts/qv-core/src/tests.rs` |
-| `get_results` returns vote count (not credits), available open or closed | `test_get_results_after_close_is_stable` in `contracts/qv-core/src/tests.rs` |
+| `get_results` returns vote count (not credits), available open or closed | `test_e2e_grant_proposal_round` in `contracts/qv-core/src/tests.rs`; `test_get_results_after_close_is_stable` in `contracts/qv-core/src/tests.rs` |
 | Only the round's creator can call `close_round` | `test_non_admin_cannot_close_round` in `contracts/qv-core/src/tests.rs` |
 | `get_voter_credits` returns full allocation for first-time voters | `test_get_voter_credits_before_any_vote` in `contracts/qv-core/src/tests.rs` |
 | `get_voter_option_votes` returns 0 before any votes | `test_get_voter_option_votes_before_any_vote` in `contracts/qv-core/src/tests.rs` |
@@ -100,8 +100,8 @@ test source.
 
 | Claim | Evidence |
 |-------|----------|
-| All results and tx hashes are real | Hashes verified on Horizon testnet; stellar.expert links in `docs/testnet-run.md` |
-| Script exit status 0, 10 assertions passed | `scripts/demo.sh` run record; `docs/testnet-run.md` |
+| All results and tx hashes are real | Each transaction hash links to stellar.expert in `docs/testnet-run.md`; anyone can verify by visiting those links |
+| Script exit status 0, 6 assertions passed | `scripts/demo.sh` run record; `docs/testnet-run.md` |
 
 ---
 
