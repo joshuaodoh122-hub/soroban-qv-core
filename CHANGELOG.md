@@ -8,6 +8,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+**docs/testnet-run.md: corrected date and Horizon verification statement**
+
+- Date corrected from `2025-01-10` to `2026-12-22`. All 13 transaction hashes
+  in the file (4 friendbot funding + 9 contract transactions) were queried from
+  `horizon-testnet.stellar.org` and returned `"successful": true` with
+  `created_at` timestamps on `2026-12-22`. The table caption now states this
+  explicitly instead of the previous vague "queried from Horizon testnet
+  immediately after the run".
+
 ### Changed
 
 **demo.sh: assertion counter; claims-audit Bob/Carol citations; testnet-run.md refreshed**
@@ -75,12 +86,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   clean run.
 - Added `assert_eq "Bob remaining credits" "50"` check (Bob spends 25+25=50
   credits across two votes). The script now has 6 named assertions.
-- `docs/testnet-run.md`: replaced with the fresh run executed on 2025-01-10
+- `docs/testnet-run.md`: replaced with the fresh run executed on 2026-12-22
   from commit `33a0699e57bf601c06378c90b1c74f859b289309` with no
   pre-existing `CONTRACT_ID`. Records new contract
   `CBTZAF5G2IK3BQQ2KI5BTEN2GUFFVGPXJORM53NUT5QBTEE7QDCNGKCF`, all 9
-  on-chain transaction hashes queried from Horizon testnet with
-  stellar.expert links, and all 6 assertion results. Exit status: 0.
+  on-chain transaction hashes with stellar.expert links, and all 6
+  assertion results. Exit status: 0.
 
 **ITEM 5 — scripts/demo.sh hardened; testnet run executed and recorded**
 
