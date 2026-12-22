@@ -145,4 +145,74 @@ mod tests {
         assert_eq!(winner_id, PROPOSAL_PUBLIC_GOODS);
         assert_eq!(winner_votes, 6);
     }
+
+    /// `winning_proposal` returns the proposal with the most votes when there is
+    /// a clear winner.
+    #[test]
+    fn test_winning_proposal_clear_winner() {
+        let (env, core_id, grant_id, admin, alice, bob) = setup();
+        let grant_client = GrantVoteContractClient::new(&env, &grant_id);
+        let round_id = grant_client.start_grant_round(&admin, &core_id);
+
+        // Education gets 7 votes (clear winner), others get 2 and 1.
+        grant_client.vote(&alice, &core_id, &round_id, &PROPOSAL_EDUCATION, &7u32); // cost 49
+        grant_client.vote(&bob, &core_id, &round_id, &PROPOSAL_DEV_TOOLS, &2u32); // cost 4
+        grant_client.vote(&bob, &core_id, &round_id, &PROPOSAL_PUBLIC_GOODS, &1u32); // cost 1
+
+        let (winner_id, winner_votes) = grant_client.winning_proposal(&core_id, &round_id);
+        assert_eq!(winner_id, PROPOSAL_EDUCATION);
+        assert_eq!(winner_votes, 7);
+    }
+
+    /// `winning_proposal` returns (0, 0) when no votes have been cast.
+    #[test]
+    fn test_winning_proposal_no_votes() {
+        let (env, core_id, grant_id, admin, _, _) = setup();
+        let grant_client = GrantVoteContractClient::new(&env, &grant_id);
+        let round_id = grant_client.start_grant_round(&admin, &core_id);
+
+        let (winner_id, winner_votes) = grant_client.winning_proposal(&core_id, &round_id);
+        // No votes cast: all options have 0 votes. The function returns the
+        // first option that beats `best_votes = 0` — but none do — so it
+        // returns the initial sentinel values (0, 0).
+        assert_eq!(winner_id, 0);
+        assert_eq!(winner_votes, 0);
+    }
+
+    /// `vote` on a closed grant round propagates RoundNotOpen from the core.
+    #[test]
+    fn test_grant_vote_rejected_after_close() {
+        let (env, core_id, grant_id, admin, alice, _) = setup();
+        let grant_client = GrantVoteContractClient::new(&env, &grant_id);
+        let round_id = grant_client.start_grant_round(&admin, &core_id);
+
+        grant_client.close_grant_round(&admin, &core_id, &round_id);
+
+        // vote() panics on contract error (it uses the non-try client); use
+        // try_vote to capture it.
+        let result = grant_client.try_vote(&alice, &core_id, &round_id, &PROPOSAL_DEV_TOOLS, &1u32);
+        assert!(
+            result.is_err(),
+            "expected vote to fail on a closed grant round"
+        );
+    }
+
+    /// Two independent grant rounds do not share vote tallies.
+    #[test]
+    fn test_two_grant_rounds_are_independent() {
+        let (env, core_id, grant_id, admin, alice, bob) = setup();
+        let grant_client = GrantVoteContractClient::new(&env, &grant_id);
+
+        let round_a = grant_client.start_grant_round(&admin, &core_id);
+        let round_b = grant_client.start_grant_round(&admin, &core_id);
+
+        grant_client.vote(&alice, &core_id, &round_a, &PROPOSAL_PUBLIC_GOODS, &5u32);
+        grant_client.vote(&bob, &core_id, &round_b, &PROPOSAL_DEV_TOOLS, &3u32);
+
+        let (winner_a, _) = grant_client.winning_proposal(&core_id, &round_a);
+        let (winner_b, _) = grant_client.winning_proposal(&core_id, &round_b);
+
+        assert_eq!(winner_a, PROPOSAL_PUBLIC_GOODS);
+        assert_eq!(winner_b, PROPOSAL_DEV_TOOLS);
+    }
 }

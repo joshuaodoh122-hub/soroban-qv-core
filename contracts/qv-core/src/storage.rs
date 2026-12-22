@@ -366,3 +366,36 @@ pub fn set_option_total_votes_for_test(env: &Env, round_id: u64, option_id: u32,
         .persistent()
         .set(&DataKey::OptionTotalVotes(round_id, option_id), &total);
 }
+
+/// Directly write a voter's accumulated vote count on a specific option.
+///
+/// **For test setup only** — allows tests to position the per-voter counter
+/// near `u32::MAX` to trigger `VoteCountOverflow` without casting billions of
+/// votes.  Not compiled into production WASM.
+#[cfg(test)]
+pub fn set_voter_option_votes_for_test(
+    env: &Env,
+    round_id: u64,
+    voter: &Address,
+    option_id: u32,
+    votes: u32,
+) {
+    env.storage().persistent().set(
+        &DataKey::VoterOptionVotes(round_id, voter.clone(), option_id),
+        &votes,
+    );
+}
+
+/// Mark a voter as initialised and set their remaining credits.
+///
+/// **For test setup only** — allows tests to prime voter state without casting
+/// real votes, e.g., to test overflow paths.  Not compiled into production WASM.
+#[cfg(test)]
+pub fn init_voter_for_test(env: &Env, round_id: u64, voter: &Address, credits: u64) {
+    env.storage()
+        .persistent()
+        .set(&DataKey::VoterInitialised(round_id, voter.clone()), &true);
+    env.storage()
+        .persistent()
+        .set(&DataKey::VoterCredits(round_id, voter.clone()), &credits);
+}

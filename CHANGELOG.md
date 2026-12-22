@@ -10,7 +10,51 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-**ITEM 2 — README: corrected Carol's accumulation cost in the concrete example**
+**ITEM 3 — Tests: grown from 35 to 69 meaningful tests**
+
+- `contracts/qv-core/src/tests.rs`: added 29 new tests covering:
+  - **Authorization without `mock_all_auths`**: `create_round`, `cast_vote`,
+    and `close_round` each require their respective signer; calling without a
+    mocked auth produces a host-level error.
+  - **Emitted events**: `create_round` emits `qv/created`, `cast_vote` emits
+    `qv/vote`, `close_round` emits `qv/closed`.
+  - **Multiple rounds**: independent credit tracking, closing one round doesn't
+    affect another, different admins own different rounds.
+  - **Closed-round reads**: `get_results`, `get_round_info`, `get_voter_credits`,
+    and `get_voter_option_votes` all work correctly after a round is closed.
+  - **All remaining `RoundNotFound` paths**: `get_results`, `get_round_info`,
+    `get_voter_credits`, `close_round` on non-existent round IDs.
+  - **`VoteCountOverflow`**: uses a new test helper
+    (`set_voter_option_votes_for_test`, `init_voter_for_test`) to position the
+    per-voter counter at `u32::MAX`, then confirms `VoteCountOverflow` is
+    returned on the next `cast_vote`.
+  - **`CostOverflow` — unreachable**: documented in a comment why this error
+    code can never be triggered (`new_total` is `u32`, so `new_total² < u64::MAX`
+    always; `VoteCountOverflow` fires first). No test written; explained clearly.
+  - **`get_results` with zero votes**: confirms all options return 0 on a
+    fresh round.
+  - **Credit boundaries**: 1 credit = exactly 1 vote; 1 credit rejected for 2
+    votes; voter credits are independent per voter.
+  - **`get_voter_credits` on custom allocation**: confirms the initial value
+    reflects `credits_per_voter` from round creation.
+  - **`get_round_info` returns creation params**: admin, option_ids,
+    credits_per_voter, state.
+  - **Accumulation arithmetic**: marginal cost sequence 1,3,5 for three single
+    votes; cross-option accumulation.
+  - **Many voters, many options**: 10 voters on a 10-option round.
+  - **`get_voter_option_votes` isolation**: voting on option 1 doesn't affect
+    option 2 counter.
+  - **`MAX_OPTIONS` constant value**: regression test so changes break visibly.
+- `contracts/qv-core/src/storage.rs`: added two test-only helpers:
+  - `set_voter_option_votes_for_test` — positions per-voter vote counter.
+  - `init_voter_for_test` — marks a voter initialised with a given credit amount.
+- `examples/grant-vote/src/lib.rs`: added 4 new tests:
+  - `test_winning_proposal_clear_winner` — clear single winner.
+  - `test_winning_proposal_no_votes` — returns (0,0) when no votes cast.
+  - `test_grant_vote_rejected_after_close` — late vote fails.
+  - `test_two_grant_rounds_are_independent` — separate rounds track separately.
+
+
 
 - `README.md`: the Carol example stated the second `cast_vote` call (adding 4
   votes to reach a total of 7) cost 16 credits.  The correct marginal cost is
