@@ -1,12 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
+    "contracts/qv-interface",
     "contracts/qv-core",
     "examples/grant-vote",
 ]
 
 [workspace.dependencies]
 soroban-sdk = { version = "=22.0.7", features = [] }
+soroban-qv-interface = { path = "contracts/qv-interface" }
 # Pin ed25519-dalek to 2.x: soroban-env-host 22.x uses SigningKey::generate
 # which changed signature in 3.0. The soroban-sdk pin above (=22.0.7) should
 # prevent pulling soroban-env-host 22.1.x (which requires dalek 3.x), but we

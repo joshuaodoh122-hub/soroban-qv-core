@@ -42,8 +42,8 @@
 
 use soroban_sdk::{contracttype, Address, Env, Vec};
 
-use crate::errors::QVError;
-use crate::types::RoundInfo;
+use soroban_qv_interface::QVError;
+use soroban_qv_interface::RoundInfo;
 
 // ─── TTL constants ─────────────────────────────────────────────────────────────
 

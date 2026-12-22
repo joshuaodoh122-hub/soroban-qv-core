@@ -673,6 +673,7 @@ name = "grant-vote-example"
 version = "0.1.0"
 dependencies = [
  "soroban-qv-core",
+ "soroban-qv-interface",
  "soroban-sdk",
 ]
 
@@ -1419,6 +1420,14 @@ dependencies = [
 
 [[package]]
 name = "soroban-qv-core"
+version = "0.1.0"
+dependencies = [
+ "soroban-qv-interface",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "soroban-qv-interface"
 version = "0.1.0"
 dependencies = [
  "soroban-sdk",

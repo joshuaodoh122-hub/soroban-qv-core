@@ -25,15 +25,14 @@
 #![no_std]
 
 pub mod credit_source;
-pub mod errors;
 pub mod storage;
-pub mod types;
 
 #[cfg(test)]
 mod tests;
 
-pub use errors::QVError;
-pub use types::{RoundInfo, RoundState, VoteRecord};
+// Re-export the shared types and errors from qv-interface so that code which
+// previously imported them from soroban-qv-core continues to work unchanged.
+pub use soroban_qv_interface::{QVError, RoundInfo, RoundState, VoteRecord};
 
 use soroban_sdk::{contract, contractimpl, symbol_short, Address, Env, Vec};
 

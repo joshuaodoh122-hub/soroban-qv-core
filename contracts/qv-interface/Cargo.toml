@@ -1,0 +1,24 @@
+[package]
+name = "soroban-qv-interface"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Shared types and client interface for soroban-qv-core"
+repository = "https://github.com/joshuaodoh122-hub/soroban-qv-core"
+keywords = ["soroban", "stellar", "governance", "quadratic-voting"]
+
+# rlib only — this crate must never be compiled as a cdylib.
+# It contains no #[contract] or #[contractimpl], so it emits no
+# #[no_mangle] entry-point symbols.  Any cdylib that depends on this
+# crate will not inherit qv-core entry points in its WASM export section.
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { version = "=22.0.7", features = ["testutils"] }
+
+[features]
+testutils = ["soroban-sdk/testutils"]

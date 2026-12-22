@@ -10,7 +10,79 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-**ITEM 4 — Build check: grant-vote WASM exports qv-core entry points**
+**ITEM 4 — Interface crate: grant-vote no longer re-exports qv-core entry points**
+
+Previous state: `grant_vote_example.wasm` exported all 7 qv-core entry points
+(`cast_vote`, `close_round`, `create_round`, `get_results`, `get_round_info`,
+`get_voter_credits`, `get_voter_option_votes`) in addition to its own 4, because
+`#[contractimpl]` generates `#[no_mangle]` symbols that are included in the
+final `cdylib` by the linker.
+
+**New crate: `contracts/qv-interface`**
+
+- `contracts/qv-interface/Cargo.toml`: `crate-type = ["rlib"]` only — never a
+  `cdylib`.  No `#[contract]` or `#[contractimpl]` anywhere in the crate.
+- `contracts/qv-interface/src/lib.rs`:
+  - Moved `QVError` (from `qv-core/src/errors.rs`) — 13 variants including
+    `CostOverflow` unreachable note.
+  - Moved `RoundState`, `RoundInfo`, `VoteRecord` (from `qv-core/src/types.rs`).
+  - `QVCoreInterface` trait annotated with
+    `#[contractclient(name = "QVCoreClient")]` — declares all 7 qv-core method
+    signatures exactly.  The macro generates `QVCoreClient`, a typed
+    cross-contract client struct, without any entry-point symbols.
+
+**Changes to `contracts/qv-core`**
+
+- `Cargo.toml`: added `soroban-qv-interface` as a production dependency.
+  Removed separate `soroban-sdk` testutils dev-dep entry (now inherited from
+  workspace).
+- `src/lib.rs`: removed `pub mod errors` and `pub mod types`; replaced with
+  `pub use soroban_qv_interface::{QVError, RoundInfo, RoundState, VoteRecord}`.
+  Public interface unchanged.
+- `src/storage.rs`: changed imports from `crate::errors::QVError` /
+  `crate::types::RoundInfo` to `soroban_qv_interface::{QVError, RoundInfo}`.
+- `src/errors.rs` and `src/types.rs` are **no longer compiled** (module
+  declarations removed from `lib.rs`); files left in tree as reference until
+  a future cleanup pass.
+
+**Changes to `examples/grant-vote`**
+
+- `Cargo.toml`:
+  - `[dependencies]`: replaced `soroban-qv-core` with `soroban-qv-interface`.
+  - `[dev-dependencies]`: added `soroban-qv-core` (for `env.register(QVContract,
+    ())` in tests only).
+  - `[features] testutils`: propagates to `soroban-qv-interface/testutils`.
+- `src/lib.rs`: replaced `use soroban_qv_core::QVContractClient` with
+  `use soroban_qv_interface::QVCoreClient`; re-exports `QVError`, `RoundInfo`,
+  `RoundState` from the interface crate.  `soroban_qv_core` appears only inside
+  `#[cfg(test)] mod tests`.
+
+**New CI check: `scripts/check_wasm_exports.py`**
+
+- Parses the WASM export section of both release binaries after build.
+- Fails (exit 1) if any binary exports an unexpected function or is missing an
+  expected one.
+- Expected: `soroban_qv_core.wasm` → 7 named exports; `grant_vote_example.wasm`
+  → 4 named exports.  Both must also export the `_` ABI sentinel.
+- `.github/workflows/ci.yml`: added "Check WASM exports" step in `build-wasm`
+  job, running immediately after the WASM build and before artifact upload.
+
+**Workspace `Cargo.toml`**
+
+- Added `contracts/qv-interface` to `members`.
+- Added `soroban-qv-interface` to `[workspace.dependencies]`.
+
+**Verified export lists (from `python3 scripts/check_wasm_exports.py` output):**
+
+```
+OK  soroban_qv_core.wasm:    7 exports (cast_vote, close_round, create_round,
+                                         get_results, get_round_info,
+                                         get_voter_credits, get_voter_option_votes)
+OK  grant_vote_example.wasm: 4 exports (close_grant_round, start_grant_round,
+                                         vote, winning_proposal)
+```
+
+
 
 Analysis of `target/wasm32v1-none/release/grant_vote_example.wasm` exports:
 
