@@ -8,6 +8,38 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+**TTL docs: archival semantics, threshold value, and per-function key scope**
+
+- `contracts/qv-core/src/storage.rs`: corrected the module-level doc comment
+  and the `TTL_THRESHOLD` doc comment to describe persistent and instance entries
+  as **archived** (not deleted) when their TTL reaches zero. Per the Stellar
+  state archival docs, archived entries are retained off-chain and can be
+  restored automatically via `InvokeHostFunction` (RPC simulation) or manually
+  via `RestoreFootprintOp`. Removed the claim that voting state is "lost" on
+  expiry. Updated the consistency-guarantee note to reflect that the concern is
+  a partial archival (not a partial deletion) and that restoration would be
+  needed rather than re-initialisation.
+- `contracts/qv-core/src/storage.rs`, `ARCHITECTURE.md`: corrected
+  `TTL_THRESHOLD` from `100_800` to `120_960` ledgers. At 5 s/ledger,
+  100 800 × 5 s = 504 000 s ≈ 5.8 days — the documented "7 days" was wrong.
+  120 960 × 5 s = 604 800 s = exactly 7 days.
+- `contracts/qv-core/src/tests.rs`: updated `test_ttl_constants_have_expected_values`
+  to assert `TTL_THRESHOLD == 120_960`.
+- `ARCHITECTURE.md`: replaced the vague "extended together" phrase in the
+  Extension Strategy section with explicit per-function key lists:
+  `bump_round_entries` extends `Round`, `VoterInitialised`, `VoterCredits`,
+  `VoterOptionVotes`, and `OptionTotalVotes`; `bump_round_metadata` extends
+  `Round` and `OptionTotalVotes` only; `bump_voter_entries` extends `Round`,
+  `VoterInitialised`, and `VoterCredits` only.
+- `ARCHITECTURE.md`: removed the "data is permanently lost" and "credits silently
+  reset" language from the Why TTL Matters and Consistency Requirement sections;
+  replaced with accurate archival/restoration language. Updated "instance storage
+  expires" to "instance storage is archived".
+- `CHANGELOG.md`: removed the stale "awaiting user decision, no code change
+  made" sentence from the ITEM 4 entry.
+
 ### Added
 
 **ITEM 4 — Interface crate: grant-vote no longer re-exports qv-core entry points**
@@ -101,7 +133,7 @@ included in the linker's output and become exports of the grant-vote binary.
 contract that accepts direct calls to all qv-core methods, bypassing the
 grant-vote wrapper entirely.
 
-**Three options proposed to the user (awaiting decision before any change):**
+**Three options proposed to the user:**
 - Option A (recommended): add a `contract` Cargo feature to `soroban-qv-core`
   that gates the `#[contract]`/`#[contractimpl]` items.  Grant-vote depends on
   the crate without that feature; the entry points are plain Rust functions and
@@ -110,8 +142,6 @@ grant-vote wrapper entirely.
   pure library.  Requires a separate thin shim crate for standalone deployment.
 - Option C: accept current behaviour; document that grant-vote exposes core
   entry points.
-
-No code change made pending user decision.
 
 
 
@@ -170,7 +200,7 @@ No code change made pending user decision.
 **ITEM 1 — Storage TTL: persistent entries and instance storage are now extended**
 
 - `contracts/qv-core/src/storage.rs`: added two named constants:
-  - `TTL_THRESHOLD = 100_800` ledgers (≈ 7 days at 5 s/ledger) — extension is
+  - `TTL_THRESHOLD = 120_960` ledgers (≈ 7 days at 5 s/ledger) — extension is
     applied only when remaining TTL drops below this value, avoiding redundant
     fee payments on every call.
   - `TTL_EXTEND_TO = 2_073_600` ledgers (≈ 120 days) — target TTL after any
@@ -194,10 +224,11 @@ No code change made pending user decision.
   storage write or read.
 - **Consistency guarantee:** all persistent entries belonging to a round use
   identical TTL constants and are extended together via `bump_round_entries`, so
-  they cannot expire at different times. A partial expiry (e.g. voter credits
-  expire while round metadata survives) would silently reset a voter's spent
-  credits — this is a critical correctness bug that the lockstep extension
-  prevents.
+  they cannot be archived at different times. A partial archival (e.g. voter
+  credits archived while round metadata and voter-initialised flag remain live)
+  would cause `cast_vote` to see `is_voter_initialised → true` but
+  `get_voter_credits_remaining → 0` — a silent bug that would leave the voter
+  unable to vote. The lockstep extension prevents this.
 - `ARCHITECTURE.md`: added "Storage TTL" section documenting the two constants,
   the per-entry-point extension strategy, and the consistency requirement.
 - New tests in `contracts/qv-core/src/tests.rs`:

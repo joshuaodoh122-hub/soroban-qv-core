@@ -582,8 +582,8 @@ fn test_get_voter_option_votes_round_not_found() {
 fn test_ttl_constants_have_expected_values() {
     assert_eq!(
         crate::storage::TTL_THRESHOLD,
-        100_800,
-        "TTL_THRESHOLD should be 100 800 ledgers (≈ 7 days at 5 s/ledger)"
+        120_960,
+        "TTL_THRESHOLD should be 120 960 ledgers (≈ 7 days at 5 s/ledger)"
     );
     assert_eq!(
         crate::storage::TTL_EXTEND_TO,
