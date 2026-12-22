@@ -38,7 +38,7 @@ voice credits.
   and 1 vote on proposal A (cost: 1 credit). Spent: 50.
 - Bob splits evenly: 5 votes each on B and C (cost: 50 total).
 - Carol goes all-in on C: 7 votes in two calls — first 3 (cost: 9), then 4 more
-  (cost: 16, because she's topping up to 7 total). Spent: 49.
+  (cost: 40, because she's topping up to 7 total: 7²−3² = 49−9 = 40). Spent: 49.
 
 Final tally: A=1, B=12, C=12. A tie between B and C — a realistic outcome that
 shows QV distributes weight meaningfully even across a small group.

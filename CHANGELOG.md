@@ -10,6 +10,16 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+**ITEM 2 — README: corrected Carol's accumulation cost in the concrete example**
+
+- `README.md`: the Carol example stated the second `cast_vote` call (adding 4
+  votes to reach a total of 7) cost 16 credits.  The correct marginal cost is
+  7² − 3² = 49 − 9 = **40**.  The final "Spent: 49" total was already correct
+  (9 + 40 = 49), so only the per-call breakdown was wrong.  Fixed the description
+  to show "cost: 40, because 7²−3² = 49−9 = 40".
+- All other numeric claims in README.md, ARCHITECTURE.md, DEPLOY.md and
+  SECURITY.md were verified against the contract logic and are correct.
+
 **ITEM 1 — Storage TTL: persistent entries and instance storage are now extended**
 
 - `contracts/qv-core/src/storage.rs`: added two named constants:
