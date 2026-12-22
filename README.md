@@ -154,8 +154,8 @@ cargo test --workspace --all-features
 
 ### Deploy to testnet
 
-See [DEPLOY.md](DEPLOY.md) for full instructions. A recorded run with all
-transaction hashes and verified results is in
+See [docs/DEPLOY.md](docs/DEPLOY.md) for full instructions. A recorded run
+with all transaction hashes and verified results is in
 [docs/testnet-run.md](docs/testnet-run.md).
 
 ### Example call sequence (Stellar CLI)
@@ -257,10 +257,12 @@ soroban-qv-core/
 │   └── demo.sh          # Testnet demo script
 ├── .github/workflows/
 │   └── ci.yml           # CI: fmt, clippy, test, build-wasm
-├── ARCHITECTURE.md
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── DEPLOY.md
+│   └── testnet-run.md
 ├── CHANGELOG.md
 ├── CONTRIBUTING.md
-├── DEPLOY.md
 └── SECURITY.md
 ```
 

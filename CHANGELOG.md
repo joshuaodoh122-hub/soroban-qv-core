@@ -8,6 +8,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+**Move ARCHITECTURE.md and DEPLOY.md into docs/**
+
+- `ARCHITECTURE.md` → `docs/ARCHITECTURE.md`
+- `DEPLOY.md` → `docs/DEPLOY.md`
+- All links updated: `README.md`, `CONTRIBUTING.md`, `contracts/qv-core/src/lib.rs`
+  (code comment), `docs/DEPLOY.md` self-links (relative path adjusted from
+  `docs/testnet-run.md` to `testnet-run.md` now that DEPLOY.md lives in `docs/`).
+- `README.md` project structure tree updated to show both files under `docs/`.
+
 ### Added
 
 **demo.sh: auto-deploy when CONTRACT_ID unset; Bob credit check; fresh testnet run**
