@@ -11,11 +11,15 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 soroban-sdk = { workspace = true }
-soroban-qv-core = { path = "../../contracts/qv-core" }
+# Production dependency: interface types and QVCoreClient only.
+# This crate is rlib-only and contains no #[contract]/#[contractimpl],
+# so its symbols are NOT added to this crate's WASM export section.
+soroban-qv-interface = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { version = "=22.0.7", features = ["testutils"] }
+# Dev-only: needed to register the real QVContract in tests via env.register().
 soroban-qv-core = { path = "../../contracts/qv-core", features = ["testutils"] }
 
 [features]
-testutils = ["soroban-sdk/testutils", "soroban-qv-core/testutils"]
+testutils = ["soroban-sdk/testutils", "soroban-qv-interface/testutils"]

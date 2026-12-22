@@ -63,8 +63,9 @@ CI runs the same checks on every PR. **Do not open a PR with red CI.**
   explain it in a code comment or update ARCHITECTURE.md.
 - **Small, focused changes.** One logical change per PR. Refactoring and feature
   work should be separate.
-- **Update CHANGELOG.md.** Add a dated entry under `[Unreleased]` for every
-  meaningful change.
+- **Update CHANGELOG.md.** Add an entry under `[Unreleased]` for every
+  meaningful change (required for every item in this project; see the top of
+  CHANGELOG.md for the format).
 
 ---
 

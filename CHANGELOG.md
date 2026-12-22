@@ -8,6 +8,212 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+**ITEM 4 — Interface crate: grant-vote no longer re-exports qv-core entry points**
+
+Previous state: `grant_vote_example.wasm` exported all 7 qv-core entry points
+(`cast_vote`, `close_round`, `create_round`, `get_results`, `get_round_info`,
+`get_voter_credits`, `get_voter_option_votes`) in addition to its own 4, because
+`#[contractimpl]` generates `#[no_mangle]` symbols that are included in the
+final `cdylib` by the linker.
+
+**New crate: `contracts/qv-interface`**
+
+- `contracts/qv-interface/Cargo.toml`: `crate-type = ["rlib"]` only — never a
+  `cdylib`.  No `#[contract]` or `#[contractimpl]` anywhere in the crate.
+- `contracts/qv-interface/src/lib.rs`:
+  - Moved `QVError` (from `qv-core/src/errors.rs`) — 13 variants including
+    `CostOverflow` unreachable note.
+  - Moved `RoundState`, `RoundInfo`, `VoteRecord` (from `qv-core/src/types.rs`).
+  - `QVCoreInterface` trait annotated with
+    `#[contractclient(name = "QVCoreClient")]` — declares all 7 qv-core method
+    signatures exactly.  The macro generates `QVCoreClient`, a typed
+    cross-contract client struct, without any entry-point symbols.
+
+**Changes to `contracts/qv-core`**
+
+- `Cargo.toml`: added `soroban-qv-interface` as a production dependency.
+  Removed separate `soroban-sdk` testutils dev-dep entry (now inherited from
+  workspace).
+- `src/lib.rs`: removed `pub mod errors` and `pub mod types`; replaced with
+  `pub use soroban_qv_interface::{QVError, RoundInfo, RoundState, VoteRecord}`.
+  Public interface unchanged.
+- `src/storage.rs`: changed imports from `crate::errors::QVError` /
+  `crate::types::RoundInfo` to `soroban_qv_interface::{QVError, RoundInfo}`.
+- `src/errors.rs` and `src/types.rs` are **no longer compiled** (module
+  declarations removed from `lib.rs`); files left in tree as reference until
+  a future cleanup pass.
+
+**Changes to `examples/grant-vote`**
+
+- `Cargo.toml`:
+  - `[dependencies]`: replaced `soroban-qv-core` with `soroban-qv-interface`.
+  - `[dev-dependencies]`: added `soroban-qv-core` (for `env.register(QVContract,
+    ())` in tests only).
+  - `[features] testutils`: propagates to `soroban-qv-interface/testutils`.
+- `src/lib.rs`: replaced `use soroban_qv_core::QVContractClient` with
+  `use soroban_qv_interface::QVCoreClient`; re-exports `QVError`, `RoundInfo`,
+  `RoundState` from the interface crate.  `soroban_qv_core` appears only inside
+  `#[cfg(test)] mod tests`.
+
+**New CI check: `scripts/check_wasm_exports.py`**
+
+- Parses the WASM export section of both release binaries after build.
+- Fails (exit 1) if any binary exports an unexpected function or is missing an
+  expected one.
+- Expected: `soroban_qv_core.wasm` → 7 named exports; `grant_vote_example.wasm`
+  → 4 named exports.  Both must also export the `_` ABI sentinel.
+- `.github/workflows/ci.yml`: added "Check WASM exports" step in `build-wasm`
+  job, running immediately after the WASM build and before artifact upload.
+
+**Workspace `Cargo.toml`**
+
+- Added `contracts/qv-interface` to `members`.
+- Added `soroban-qv-interface` to `[workspace.dependencies]`.
+
+**Verified export lists (from `python3 scripts/check_wasm_exports.py` output):**
+
+```
+OK  soroban_qv_core.wasm:    7 exports (cast_vote, close_round, create_round,
+                                         get_results, get_round_info,
+                                         get_voter_credits, get_voter_option_votes)
+OK  grant_vote_example.wasm: 4 exports (close_grant_round, start_grant_round,
+                                         vote, winning_proposal)
+```
+
+
+
+Analysis of `target/wasm32v1-none/release/grant_vote_example.wasm` exports:
+
+```
+grant-vote own exports:   start_grant_round, vote, close_grant_round, winning_proposal
+re-exported from qv-core: cast_vote, close_round, create_round, get_results,
+                           get_round_info, get_voter_credits, get_voter_option_votes
+```
+
+**Root cause:** `soroban-qv-core` has `crate-type = ["cdylib", "rlib"]`.  When
+`grant-vote-example` (also a `cdylib`) links against the `rlib` form, the
+Soroban `#[contractimpl]` macro's `#[no_mangle] pub extern "C"` symbols are
+included in the linker's output and become exports of the grant-vote binary.
+
+**Consequence:** Anyone who deploys `grant_vote_example.wasm` has a live
+contract that accepts direct calls to all qv-core methods, bypassing the
+grant-vote wrapper entirely.
+
+**Three options proposed to the user (awaiting decision before any change):**
+- Option A (recommended): add a `contract` Cargo feature to `soroban-qv-core`
+  that gates the `#[contract]`/`#[contractimpl]` items.  Grant-vote depends on
+  the crate without that feature; the entry points are plain Rust functions and
+  are not exported from grant-vote's WASM.
+- Option B: remove `cdylib` from `soroban-qv-core`'s crate-type, making it a
+  pure library.  Requires a separate thin shim crate for standalone deployment.
+- Option C: accept current behaviour; document that grant-vote exposes core
+  entry points.
+
+No code change made pending user decision.
+
+
+
+- `contracts/qv-core/src/tests.rs`: added 29 new tests covering:
+  - **Authorization without `mock_all_auths`**: `create_round`, `cast_vote`,
+    and `close_round` each require their respective signer; calling without a
+    mocked auth produces a host-level error.
+  - **Emitted events**: `create_round` emits `qv/created`, `cast_vote` emits
+    `qv/vote`, `close_round` emits `qv/closed`.
+  - **Multiple rounds**: independent credit tracking, closing one round doesn't
+    affect another, different admins own different rounds.
+  - **Closed-round reads**: `get_results`, `get_round_info`, `get_voter_credits`,
+    and `get_voter_option_votes` all work correctly after a round is closed.
+  - **All remaining `RoundNotFound` paths**: `get_results`, `get_round_info`,
+    `get_voter_credits`, `close_round` on non-existent round IDs.
+  - **`VoteCountOverflow`**: uses a new test helper
+    (`set_voter_option_votes_for_test`, `init_voter_for_test`) to position the
+    per-voter counter at `u32::MAX`, then confirms `VoteCountOverflow` is
+    returned on the next `cast_vote`.
+  - **`CostOverflow` — unreachable**: documented in a comment why this error
+    code can never be triggered (`new_total` is `u32`, so `new_total² < u64::MAX`
+    always; `VoteCountOverflow` fires first). No test written; explained clearly.
+  - **`get_results` with zero votes**: confirms all options return 0 on a
+    fresh round.
+  - **Credit boundaries**: 1 credit = exactly 1 vote; 1 credit rejected for 2
+    votes; voter credits are independent per voter.
+  - **`get_voter_credits` on custom allocation**: confirms the initial value
+    reflects `credits_per_voter` from round creation.
+  - **`get_round_info` returns creation params**: admin, option_ids,
+    credits_per_voter, state.
+  - **Accumulation arithmetic**: marginal cost sequence 1,3,5 for three single
+    votes; cross-option accumulation.
+  - **Many voters, many options**: 10 voters on a 10-option round.
+  - **`get_voter_option_votes` isolation**: voting on option 1 doesn't affect
+    option 2 counter.
+  - **`MAX_OPTIONS` constant value**: regression test so changes break visibly.
+- `contracts/qv-core/src/storage.rs`: added two test-only helpers:
+  - `set_voter_option_votes_for_test` — positions per-voter vote counter.
+  - `init_voter_for_test` — marks a voter initialised with a given credit amount.
+- `examples/grant-vote/src/lib.rs`: added 4 new tests:
+  - `test_winning_proposal_clear_winner` — clear single winner.
+  - `test_winning_proposal_no_votes` — returns (0,0) when no votes cast.
+  - `test_grant_vote_rejected_after_close` — late vote fails.
+  - `test_two_grant_rounds_are_independent` — separate rounds track separately.
+
+
+
+- `README.md`: the Carol example stated the second `cast_vote` call (adding 4
+  votes to reach a total of 7) cost 16 credits.  The correct marginal cost is
+  7² − 3² = 49 − 9 = **40**.  The final "Spent: 49" total was already correct
+  (9 + 40 = 49), so only the per-call breakdown was wrong.  Fixed the description
+  to show "cost: 40, because 7²−3² = 49−9 = 40".
+- All other numeric claims in README.md, ARCHITECTURE.md, DEPLOY.md and
+  SECURITY.md were verified against the contract logic and are correct.
+
+**ITEM 1 — Storage TTL: persistent entries and instance storage are now extended**
+
+- `contracts/qv-core/src/storage.rs`: added two named constants:
+  - `TTL_THRESHOLD = 100_800` ledgers (≈ 7 days at 5 s/ledger) — extension is
+    applied only when remaining TTL drops below this value, avoiding redundant
+    fee payments on every call.
+  - `TTL_EXTEND_TO = 2_073_600` ledgers (≈ 120 days) — target TTL after any
+    extension.
+- Added three helpers that extend TTL while guarding with `.has()` before calling
+  `extend_ttl` (the SDK panics on extend_ttl for a missing key):
+  - `bump_instance(env)` — extends instance storage; called at the top of every
+    public entry point.
+  - `bump_round_entries(env, round_id, voter, option_ids)` — extends all six
+    key families for a round+voter in lockstep; called after every `cast_vote`
+    write.
+  - `bump_round_metadata(env, round_id, option_ids)` — extends Round and
+    OptionTotalVotes keys; called from `create_round`, `close_round`,
+    `get_results`, `get_round_info`.
+  - `bump_voter_entries(env, round_id, voter)` — extends Round and voter keys;
+    called from `get_voter_credits`, `get_voter_option_votes`.
+- `DataKey` enum changed from private to `pub(crate)` so TTL tests can read
+  TTL values directly via the testutils API.
+- `contracts/qv-core/src/lib.rs`: every public entry point now calls
+  `bump_instance` at entry and the appropriate `bump_*` helper after any
+  storage write or read.
+- **Consistency guarantee:** all persistent entries belonging to a round use
+  identical TTL constants and are extended together via `bump_round_entries`, so
+  they cannot expire at different times. A partial expiry (e.g. voter credits
+  expire while round metadata survives) would silently reset a voter's spent
+  credits — this is a critical correctness bug that the lockstep extension
+  prevents.
+- `ARCHITECTURE.md`: added "Storage TTL" section documenting the two constants,
+  the per-entry-point extension strategy, and the consistency requirement.
+- New tests in `contracts/qv-core/src/tests.rs`:
+  - `test_ttl_constants_have_expected_values` — asserts the numeric values of
+    both constants so any future change to them breaks a test deliberately.
+  - `test_create_round_bumps_instance_ttl` — confirms instance TTL ≥
+    TTL_EXTEND_TO after `create_round`.
+  - `test_cast_vote_bumps_persistent_ttl` — confirms Round persistent TTL ≥
+    TTL_EXTEND_TO after `cast_vote`.
+  - `test_round_data_survives_threshold_ledger_advance` — advances the ledger
+    by TTL_THRESHOLD and confirms results are still readable, proving
+    TTL_EXTEND_TO > TTL_THRESHOLD provides the expected margin.
+  - `test_round_entries_have_consistent_ttl` — after one `cast_vote`, asserts
+    all five key families (Round, VoterInitialised, VoterCredits,
+    VoterOptionVotes, OptionTotalVotes) have TTL ≥ TTL_EXTEND_TO.
+
 ### Fixed
 
 **BUG 1 — CI workflow broken (`working-directory: soroban-qv`)**
