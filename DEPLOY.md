@@ -3,10 +3,9 @@
 This guide covers building and deploying `soroban-qv-core` to the Stellar
 testnet. Steps are real and tested against the toolchain versions listed.
 
-> **Honesty note:** No live contract has been deployed as part of this repository.
-> There is no fabricated contract ID in this file. The instructions below are the
-> correct steps; the actual deployment and contract ID will be specific to the
-> account and time when you run them.
+> **Live run:** A full end-to-end deployment and demo was executed on
+> 2026-12-22. Every transaction hash, the contract ID, and the final results
+> are recorded in [docs/testnet-run.md](docs/testnet-run.md).
 
 ---
 
@@ -157,6 +156,9 @@ test accounts. Run it after completing steps 1–4:
 export CONTRACT_ID="<your deployed contract ID>"
 bash scripts/demo.sh
 ```
+
+A recorded run (2026-12-22) with all transaction hashes and verified results is
+in [docs/testnet-run.md](docs/testnet-run.md).
 
 ---
 
