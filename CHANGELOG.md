@@ -10,7 +10,38 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-**ITEM 3 — Tests: grown from 35 to 69 meaningful tests**
+**ITEM 4 — Build check: grant-vote WASM exports qv-core entry points**
+
+Analysis of `target/wasm32v1-none/release/grant_vote_example.wasm` exports:
+
+```
+grant-vote own exports:   start_grant_round, vote, close_grant_round, winning_proposal
+re-exported from qv-core: cast_vote, close_round, create_round, get_results,
+                           get_round_info, get_voter_credits, get_voter_option_votes
+```
+
+**Root cause:** `soroban-qv-core` has `crate-type = ["cdylib", "rlib"]`.  When
+`grant-vote-example` (also a `cdylib`) links against the `rlib` form, the
+Soroban `#[contractimpl]` macro's `#[no_mangle] pub extern "C"` symbols are
+included in the linker's output and become exports of the grant-vote binary.
+
+**Consequence:** Anyone who deploys `grant_vote_example.wasm` has a live
+contract that accepts direct calls to all qv-core methods, bypassing the
+grant-vote wrapper entirely.
+
+**Three options proposed to the user (awaiting decision before any change):**
+- Option A (recommended): add a `contract` Cargo feature to `soroban-qv-core`
+  that gates the `#[contract]`/`#[contractimpl]` items.  Grant-vote depends on
+  the crate without that feature; the entry points are plain Rust functions and
+  are not exported from grant-vote's WASM.
+- Option B: remove `cdylib` from `soroban-qv-core`'s crate-type, making it a
+  pure library.  Requires a separate thin shim crate for standalone deployment.
+- Option C: accept current behaviour; document that grant-vote exposes core
+  entry points.
+
+No code change made pending user decision.
+
+
 
 - `contracts/qv-core/src/tests.rs`: added 29 new tests covering:
   - **Authorization without `mock_all_auths`**: `create_round`, `cast_vote`,
