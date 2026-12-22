@@ -198,6 +198,10 @@ stellar contract invoke \
 
 These are stated plainly, not glossed over:
 
+> **This contract has not been audited.** It is boilerplate intended to be
+> read, understood and forked. Do not use it in production without an
+> independent security review.
+
 1. **No sybil resistance.** Any address can vote. There is no identity
    verification, stake requirement, or uniqueness check. In practice, this
    means an attacker with many funded accounts can dominate a round. Sybil

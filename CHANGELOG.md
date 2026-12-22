@@ -10,6 +10,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+**README.md: state plainly that the contract is unaudited**
+
+- Added a blockquote at the top of the Known Limitations section: "This contract
+  has not been audited. It is boilerplate intended to be read, understood and
+  forked. Do not use it in production without an independent security review."
+  `SECURITY.md` already carried this statement; `README.md` did not.
+
 **docs/claims-audit.md and scripts/check_claims.sh: map every claim to evidence; run in CI**
 
 - `docs/claims-audit.md` (new): maps every verifiable claim in `README.md`,
