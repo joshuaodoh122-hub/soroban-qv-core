@@ -8,6 +8,17 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+**docs/testnet-run.md: corrected date and Horizon verification statement**
+
+- Date corrected from `2025-01-10` to `2026-12-22`. All 13 transaction hashes
+  in the file (4 friendbot funding + 9 contract transactions) were queried from
+  `horizon-testnet.stellar.org` and returned `"successful": true` with
+  `created_at` timestamps on `2026-12-22`. The table caption now states this
+  explicitly instead of the previous vague "queried from Horizon testnet
+  immediately after the run".
+
 ### Changed
 
 **demo.sh: assertion counter; claims-audit Bob/Carol citations; testnet-run.md refreshed**
