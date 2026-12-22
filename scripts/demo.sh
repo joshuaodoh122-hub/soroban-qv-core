@@ -10,18 +10,17 @@
 #   3.  Generates three voter accounts and funds them via friendbot.
 #   4.  Creates a 3-option voting round (100 credits per voter).
 #   5.  Each voter casts votes across multiple options.
-#   6.  Verifies credit balances for Alice, Bob and Carol (7 assertions).
-#   7.  Verifies intermediate results (1 assertion).
+#   6.  Verifies credit balances for Alice, Bob and Carol.
+#   7.  Verifies intermediate results.
 #   8.  Closes the round.
-#   9.  Verifies that a post-close vote is rejected with RoundNotOpen
-#       (1 assertion).
-#   10. Reads and verifies the final tally (1 assertion).
-#
-# Total assertions: 10.
+#   9.  Verifies that a post-close vote is rejected with RoundNotOpen.
+#   10. Reads and verifies the final tally.
 #
 # The script exits with a non-zero status if any step fails or if any
 # expected value does not match.  Every check is an assertion — there are
 # no warnings that allow execution to continue past a wrong result.
+# Total assertions: 6 (3 credit balances, 1 intermediate tally,
+#                      1 post-close rejection, 1 final tally).
 #
 # Prerequisites:
 #   - Stellar CLI installed and on PATH.
@@ -47,13 +46,28 @@ info()    { echo -e "${CYAN}[demo]${NC} $*"; }
 success() { echo -e "${GREEN}[ok]${NC}   $*"; }
 die()     { echo -e "${RED}[error]${NC} $*" >&2; exit 1; }
 
+# Assertion counter — incremented by assert_eq and assert_match.
+ASSERTIONS=0
+
 # Assert that two values are equal; die with a message if not.
 assert_eq() {
     local label="$1" expected="$2" actual="$3"
+    ASSERTIONS=$((ASSERTIONS + 1))
     if [[ "$actual" == "$expected" ]]; then
         success "$label: $actual"
     else
         die "$label: expected '$expected', got '$actual'"
+    fi
+}
+
+# Assert that a string matches an extended-regex pattern; die if not.
+assert_match() {
+    local label="$1" pattern="$2" actual="$3"
+    ASSERTIONS=$((ASSERTIONS + 1))
+    if echo "$actual" | grep -qE "$pattern"; then
+        success "$label"
+    else
+        die "$label: pattern '$pattern' not found in: $actual"
     fi
 }
 
@@ -231,7 +245,7 @@ stellar contract invoke \
 
 # ─── Verify credit balances ────────────────────────────────────────────────────
 info ""
-info "=== Step 4: Verify credit balances (3 assertions) ==="
+info "=== Step 4: Verify credit balances ==="
 
 # Read-only calls still need --source for the fee account.
 ALICE_CREDITS=$(stellar contract invoke \
@@ -275,7 +289,7 @@ assert_eq "Carol remaining credits" "51" "$CAROL_CREDITS"
 
 # ─── Intermediate results ──────────────────────────────────────────────────────
 info ""
-info "=== Step 5: Intermediate results (1 assertion) ==="
+info "=== Step 5: Intermediate results ==="
 
 RESULTS_OPEN=$(stellar contract invoke \
     --id "$CONTRACT_ID" \
@@ -306,7 +320,7 @@ success "Round $ROUND_ID closed."
 
 # ─── Verify post-close vote rejected ──────────────────────────────────────────
 info ""
-info "=== Step 7: Verify voting is rejected after close (1 assertion) ==="
+info "=== Step 7: Verify voting is rejected after close ==="
 
 # The contract returns QVError::RoundNotOpen (discriminant 5).
 # The CLI renders this as: Error(Contract, #5)
@@ -322,15 +336,12 @@ LATE_OUTPUT=$(stellar contract invoke \
     2>&1 || true)
 
 # Accept either the human-readable name or the numeric discriminant.
-if echo "$LATE_OUTPUT" | grep -qE "RoundNotOpen|Contract, #5"; then
-    success "Post-close vote correctly rejected with RoundNotOpen (error #5)."
-else
-    die "Post-close vote did not return expected RoundNotOpen error. Got: $LATE_OUTPUT"
-fi
+assert_match "Post-close vote rejected with RoundNotOpen (error #5)" \
+    "RoundNotOpen|Contract, #5" "$LATE_OUTPUT"
 
 # ─── Final results ─────────────────────────────────────────────────────────────
 info ""
-info "=== Step 8: Final results (1 assertion) ==="
+info "=== Step 8: Final results ==="
 
 RESULTS_FINAL=$(stellar contract invoke \
     --id "$CONTRACT_ID" \
@@ -353,4 +364,4 @@ echo "  Option 2 (Proposal B):  12 votes (Alice×7 + Bob×5)"
 echo "  Option 3 (Proposal C):  12 votes (Bob×5 + Carol×7)"
 echo "────────────────────────────────────────"
 echo ""
-success "Demo complete. 10 assertions passed. Contract: $CONTRACT_ID  Round: $ROUND_ID"
+success "Demo complete. $ASSERTIONS assertions passed. Contract: $CONTRACT_ID  Round: $ROUND_ID"
