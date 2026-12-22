@@ -268,8 +268,7 @@ impl QVContract {
         // Update the option's running total (delta = num_votes, not new_total).
         add_option_votes(&env, round_id, option_id, num_votes)?;
 
-        // Extend TTL for all entries touched in this round so none can expire
-        // while the others remain alive (which would corrupt the voting state).
+        // Extend TTL for the round, this voter's keys, and all option totals.
         bump_round_entries(&env, round_id, &voter, &round.option_ids);
 
         env.events().publish(

@@ -10,6 +10,44 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+**Consistency-guarantee sections deleted; lockstep and missing-key claims removed**
+
+- `contracts/qv-core/src/storage.rs`: deleted the "Consistency guarantee"
+  subsection from the module-level doc. An archived persistent entry is never
+  read as missing — it is restored before the host function runs — so the
+  described scenario (archived `VoterCredits` read as 0) cannot occur.
+- `ARCHITECTURE.md`: deleted the "Consistency requirement" subsection and the
+  blockquote scenario for the same reason.
+- `contracts/qv-core/src/storage.rs` (`bump_round_entries` doc): removed
+  "stay in lockstep" and "extending a missing key would panic"; replaced with
+  accurate description: extends the round, the calling voter's keys, and all
+  option totals. Added explicit note that other voters' keys are not touched.
+- `contracts/qv-core/src/lib.rs` (`cast_vote`): replaced the comment "so none
+  can expire while the others remain alive (which would corrupt the voting state)"
+  with the accurate "Extend TTL for the round, this voter's keys, and all option
+  totals."
+- `contracts/qv-core/src/tests.rs` (`test_round_entries_have_consistent_ttl`
+  doc comment): removed "cannot expire at different times"; replaced with a
+  description of what the test actually verifies.
+- `CHANGELOG.md` (ITEM 1 entry): replaced "extends all six key families for a
+  round+voter in lockstep" and "missing key" language with accurate descriptions.
+  Corrected the previous [Unreleased] Fixed entry which incorrectly claimed the
+  "credits reset" / "Consistency Requirement" language had been removed — it had
+  not been fully removed until this pass.
+
+**errors.rs and types.rs deleted; file layouts updated**
+
+- `contracts/qv-core/src/errors.rs` and `contracts/qv-core/src/types.rs`:
+  deleted. Both files had already been superseded by `contracts/qv-interface`
+  (types and errors moved there in a prior pass). The files were left as
+  "reference" but are no longer compiled and serve no purpose.
+- `README.md` (Project Structure): updated the file tree to show
+  `contracts/qv-interface/` with its `src/lib.rs`; removed `types.rs` and
+  `errors.rs` entries from the `qv-core/src/` listing.
+- `ARCHITECTURE.md` (Source layout): added a new "Source layout" section at the
+  end of the file with a tree showing `qv-interface` and `qv-core` side by side,
+  their roles, and how `grant-vote` depends on each.
+
 **TTL docs: archival semantics, threshold value, and per-function key scope**
 
 - `contracts/qv-core/src/storage.rs`: corrected the module-level doc comment
@@ -17,10 +55,7 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   as **archived** (not deleted) when their TTL reaches zero. Per the Stellar
   state archival docs, archived entries are retained off-chain and can be
   restored automatically via `InvokeHostFunction` (RPC simulation) or manually
-  via `RestoreFootprintOp`. Removed the claim that voting state is "lost" on
-  expiry. Updated the consistency-guarantee note to reflect that the concern is
-  a partial archival (not a partial deletion) and that restoration would be
-  needed rather than re-initialisation.
+  via `RestoreFootprintOp`. Removed the "data is lost" claim.
 - `contracts/qv-core/src/storage.rs`, `ARCHITECTURE.md`: corrected
   `TTL_THRESHOLD` from `100_800` to `120_960` ledgers. At 5 s/ledger,
   100 800 × 5 s = 504 000 s ≈ 5.8 days — the documented "7 days" was wrong.
@@ -33,10 +68,11 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   `VoterOptionVotes`, and `OptionTotalVotes`; `bump_round_metadata` extends
   `Round` and `OptionTotalVotes` only; `bump_voter_entries` extends `Round`,
   `VoterInitialised`, and `VoterCredits` only.
-- `ARCHITECTURE.md`: removed the "data is permanently lost" and "credits silently
-  reset" language from the Why TTL Matters and Consistency Requirement sections;
-  replaced with accurate archival/restoration language. Updated "instance storage
-  expires" to "instance storage is archived".
+- `ARCHITECTURE.md`: removed the "data is permanently lost" language from the
+  Why TTL Matters section; replaced with accurate archival/restoration language.
+  Updated "instance storage expires" to "instance storage is archived". Note:
+  the "Consistency requirement" section and the "credits reset" scenario were
+  not removed in this pass — corrected in the following entry.
 - `CHANGELOG.md`: removed the stale "awaiting user decision, no code change
   made" sentence from the ITEM 4 entry.
 
@@ -206,12 +242,12 @@ grant-vote wrapper entirely.
   - `TTL_EXTEND_TO = 2_073_600` ledgers (≈ 120 days) — target TTL after any
     extension.
 - Added three helpers that extend TTL while guarding with `.has()` before calling
-  `extend_ttl` (the SDK panics on extend_ttl for a missing key):
+  `extend_ttl` (the SDK panics on `extend_ttl` for a non-existent key):
   - `bump_instance(env)` — extends instance storage; called at the top of every
     public entry point.
-  - `bump_round_entries(env, round_id, voter, option_ids)` — extends all six
-    key families for a round+voter in lockstep; called after every `cast_vote`
-    write.
+  - `bump_round_entries(env, round_id, voter, option_ids)` — extends the round
+    key, the calling voter's keys, and all option-total keys; called after every
+    `cast_vote` write.
   - `bump_round_metadata(env, round_id, option_ids)` — extends Round and
     OptionTotalVotes keys; called from `create_round`, `close_round`,
     `get_results`, `get_round_info`.
@@ -222,15 +258,8 @@ grant-vote wrapper entirely.
 - `contracts/qv-core/src/lib.rs`: every public entry point now calls
   `bump_instance` at entry and the appropriate `bump_*` helper after any
   storage write or read.
-- **Consistency guarantee:** all persistent entries belonging to a round use
-  identical TTL constants and are extended together via `bump_round_entries`, so
-  they cannot be archived at different times. A partial archival (e.g. voter
-  credits archived while round metadata and voter-initialised flag remain live)
-  would cause `cast_vote` to see `is_voter_initialised → true` but
-  `get_voter_credits_remaining → 0` — a silent bug that would leave the voter
-  unable to vote. The lockstep extension prevents this.
-- `ARCHITECTURE.md`: added "Storage TTL" section documenting the two constants,
-  the per-entry-point extension strategy, and the consistency requirement.
+- `ARCHITECTURE.md`: added "Storage TTL" section documenting the two constants
+  and the per-entry-point extension strategy.
 - New tests in `contracts/qv-core/src/tests.rs`:
   - `test_ttl_constants_have_expected_values` — asserts the numeric values of
     both constants so any future change to them breaks a test deliberately.

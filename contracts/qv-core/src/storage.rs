@@ -31,15 +31,6 @@
 //! any realistic governance round (which typically runs days to weeks) will
 //! finish well before data needs to be restored.
 //!
-//! ### Consistency guarantee
-//!
-//! All six key families that belong to a round are always extended together via
-//! [`bump_round_entries`]. This prevents a situation where, for example, a
-//! voter's credit record is archived while the round metadata stays live (which
-//! would cause `cast_vote` to see `is_voter_initialised → true` then
-//! `get_voter_credits_remaining → 0` from the missing key's default — the voter
-//! would have zero credits but no error, a critical correctness bug).
-//!
 //! Instance storage (the contract's own metadata) is extended on every public
 //! entry point call, also using [`TTL_THRESHOLD`] / [`TTL_EXTEND_TO`].
 
@@ -104,18 +95,21 @@ pub fn bump_instance(env: &Env) {
 
 // ─── Round-entry TTL helper ────────────────────────────────────────────────────
 
-/// Extend the TTL of every persistent key associated with `round_id` for voter
-/// `voter`.  Call this after any read or write that touches round entries so
-/// that all six key families stay in lockstep.
+/// Extend the TTL of persistent keys touched by a `cast_vote` call: the round
+/// metadata, the calling voter's keys, and all option-total keys.
+///
+/// Called by `cast_vote` after writing all entries. Does **not** extend keys
+/// belonging to other voters.
 ///
 /// Keys extended:
 /// - `Round(round_id)` — round metadata (always present once created)
 /// - `VoterInitialised(round_id, voter)` — present once voter has voted
 /// - `VoterCredits(round_id, voter)` — present once voter has voted
 /// - `VoterOptionVotes(round_id, voter, option_id)` — one per voted option
-/// - `OptionTotalVotes(round_id, option_id)` — present once any vote cast
+/// - `OptionTotalVotes(round_id, option_id)` — one per option in the round
 ///
-/// Keys that do not yet exist are skipped (extending a missing key would panic).
+/// Keys that do not yet exist are skipped (the SDK panics on `extend_ttl` for
+/// a non-existent key).
 ///
 /// The `option_ids` slice is the round's full option list; we extend the
 /// aggregate tally for every option so that `get_results` remains readable.
