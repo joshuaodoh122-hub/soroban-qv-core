@@ -5,7 +5,7 @@ testnet. Steps are real and tested against the toolchain versions listed.
 
 > **Live run:** A full end-to-end deployment and demo was executed on
 > 2026-12-22. Every transaction hash, the contract ID, and the final results
-> are recorded in [docs/testnet-run.md](docs/testnet-run.md).
+> are recorded in [testnet-run.md](testnet-run.md).
 
 ---
 
@@ -158,7 +158,7 @@ bash scripts/demo.sh
 ```
 
 A recorded run (2026-12-22) with all transaction hashes and verified results is
-in [docs/testnet-run.md](docs/testnet-run.md).
+in [testnet-run.md](testnet-run.md).
 
 ---
 

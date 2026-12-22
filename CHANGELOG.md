@@ -8,7 +8,54 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+**README.md: state plainly that the contract is unaudited**
+
+- Added a blockquote at the top of the Known Limitations section: "This contract
+  has not been audited. It is boilerplate intended to be read, understood and
+  forked. Do not use it in production without an independent security review."
+  `SECURITY.md` already carried this statement; `README.md` did not.
+
+**docs/claims-audit.md and scripts/check_claims.sh: map every claim to evidence; run in CI**
+
+- `docs/claims-audit.md` (new): maps every verifiable claim in `README.md`,
+  `SECURITY.md`, and `docs/` to the specific test name or file that proves it.
+  Covers cost table, example scenario, interface behaviour, all error paths,
+  known limitations, overflow safety, TTL constants, and testnet-run results.
+- `scripts/check_claims.sh` (new): reads `docs/claims-audit.md`, extracts every
+  backtick-quoted filesystem path and every `test_*` name, and asserts each
+  exists on disk or in `contracts/qv-core/src/tests.rs`. Exits 1 on any missing
+  reference. Runs 41 checks.
+- `.github/workflows/ci.yml`: added `claims` job that runs
+  `bash scripts/check_claims.sh` on every push and PR.
+
+**Move ARCHITECTURE.md and DEPLOY.md into docs/**
+
+- `ARCHITECTURE.md` → `docs/ARCHITECTURE.md`
+- `DEPLOY.md` → `docs/DEPLOY.md`
+- All links updated: `README.md`, `CONTRIBUTING.md`, `contracts/qv-core/src/lib.rs`
+  (code comment), `docs/DEPLOY.md` self-links (relative path adjusted from
+  `docs/testnet-run.md` to `testnet-run.md` now that DEPLOY.md lives in `docs/`).
+- `README.md` project structure tree updated to show both files under `docs/`.
+
 ### Added
+
+**demo.sh: auto-deploy when CONTRACT_ID unset; Bob credit check; fresh testnet run**
+
+- `scripts/demo.sh`: when `CONTRACT_ID` is not set the script now builds the
+  WASM (`cargo build --target wasm32v1-none --release -p soroban-qv-core`),
+  generates a funded `demo-deployer` key via `--fund`, deploys the contract
+  and sets `CONTRACT_ID` automatically. No manual deploy step required for a
+  clean run.
+- Added `assert_eq "Bob remaining credits" "50"` check (Bob spends 25+25=50
+  credits across two votes). The script now has 10 named assertions.
+- `docs/testnet-run.md`: replaced with the fresh run executed on 2026-12-22
+  from commit `2b79d18398f9d85fcb6317c0cfa8c0f6297c60c7` with no
+  pre-existing `CONTRACT_ID`. Records new contract
+  `CC45EKS5DFB6P2LSHSP6HMTK222N4DCIPQVKEMWNFN6DIVVIZB6WYHHS`, all 9
+  on-chain transaction hashes with stellar.expert links, and all 10
+  assertion results. Exit status: 0.
 
 **ITEM 5 — scripts/demo.sh hardened; testnet run executed and recorded**
 

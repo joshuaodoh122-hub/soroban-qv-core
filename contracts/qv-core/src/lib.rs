@@ -12,7 +12,7 @@
 //!
 //! Example: 1 vote = 1 credit, 2 votes = 4 credits, 5 votes = 25 credits.
 //!
-//! ## Design Decisions (see ARCHITECTURE.md for full rationale)
+//! ## Design Decisions (see docs/ARCHITECTURE.md for full rationale)
 //!
 //! - **Accumulated votes per (voter, option)**: Repeated `cast_vote` calls on the
 //!   same option by the same voter accumulate. The marginal cost is

@@ -8,7 +8,7 @@ or test coverage are especially welcome.
 
 ## Before you start
 
-- Read [ARCHITECTURE.md](ARCHITECTURE.md) to understand the design rationale.
+- Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) to understand the design rationale.
 - Read [SECURITY.md](SECURITY.md) before touching any auth or economic logic.
 - Check existing issues/PRs to avoid duplicating effort.
 
@@ -60,7 +60,7 @@ CI runs the same checks on every PR. **Do not open a PR with red CI.**
   For any new error path, add a test that triggers it. For any new happy path,
   add a test that exercises it.
 - **Document design decisions.** If you make a choice that isn't obvious,
-  explain it in a code comment or update ARCHITECTURE.md.
+  explain it in a code comment or update docs/ARCHITECTURE.md.
 - **Small, focused changes.** One logical change per PR. Refactoring and feature
   work should be separate.
 - **Update CHANGELOG.md.** Add an entry under `[Unreleased]` for every
