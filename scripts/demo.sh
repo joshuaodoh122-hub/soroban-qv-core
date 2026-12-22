@@ -4,14 +4,20 @@
 # Full end-to-end demo of soroban-qv-core on Stellar testnet.
 #
 # What this script does:
-#   1. Checks prerequisites (stellar CLI, CONTRACT_ID env var).
-#   2. Generates three voter accounts and funds them via friendbot.
-#   3. Creates a 3-option voting round (100 credits per voter).
-#   4. Each voter casts votes across multiple options.
-#   5. Verifies intermediate credit balances and results.
-#   6. Closes the round.
-#   7. Verifies that a post-close vote is rejected with RoundNotOpen.
-#   8. Reads and verifies the final tally.
+#   1.  Checks prerequisites (stellar CLI, network reachability).
+#   2.  If CONTRACT_ID is not set: generates a funded deployer key, builds the
+#       WASM and deploys the contract, then sets CONTRACT_ID automatically.
+#   3.  Generates three voter accounts and funds them via friendbot.
+#   4.  Creates a 3-option voting round (100 credits per voter).
+#   5.  Each voter casts votes across multiple options.
+#   6.  Verifies credit balances for Alice, Bob and Carol (7 assertions).
+#   7.  Verifies intermediate results (1 assertion).
+#   8.  Closes the round.
+#   9.  Verifies that a post-close vote is rejected with RoundNotOpen
+#       (1 assertion).
+#   10. Reads and verifies the final tally (1 assertion).
+#
+# Total assertions: 10.
 #
 # The script exits with a non-zero status if any step fails or if any
 # expected value does not match.  Every check is an assertion — there are
@@ -19,10 +25,13 @@
 #
 # Prerequisites:
 #   - Stellar CLI installed and on PATH.
-#   - CONTRACT_ID exported (from DEPLOY.md step 4).
 #   - Network configured: `stellar network add testnet ...`
+#     (or run with NETWORK=testnet; the script will configure it if absent)
 #
-# Usage:
+# Usage (auto-deploy):
+#   bash scripts/demo.sh
+#
+# Usage (pre-deployed contract):
 #   export CONTRACT_ID="C..."
 #   bash scripts/demo.sh
 
@@ -54,12 +63,58 @@ info "Checking prerequisites..."
 command -v stellar >/dev/null 2>&1 \
     || die "stellar CLI not found. Install: https://developers.stellar.org/docs/tools/developer-tools/cli/install-and-setup"
 
-[[ -n "${CONTRACT_ID:-}" ]] \
-    || die "CONTRACT_ID is not set. Deploy the contract first (see DEPLOY.md) and export CONTRACT_ID."
-
 NETWORK="${NETWORK:-testnet}"
+
+# Configure testnet network entry if it is not already present.
+if ! stellar network ls 2>/dev/null | grep -q "^$NETWORK$"; then
+    info "Configuring network: $NETWORK"
+    stellar network add "$NETWORK" \
+        --rpc-url https://soroban-testnet.stellar.org \
+        --network-passphrase "Test SDF Network ; September 2015" 2>/dev/null
+fi
+
 info "Using network: $NETWORK"
-info "Contract ID:   $CONTRACT_ID"
+
+# ─── Auto-deploy when CONTRACT_ID is not provided ─────────────────────────────
+if [[ -z "${CONTRACT_ID:-}" ]]; then
+    info ""
+    info "=== CONTRACT_ID not set: building and deploying ==="
+
+    # Locate the workspace root (the directory containing Cargo.toml with [workspace]).
+    SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+    info "Building WASM (release)..."
+    cargo build \
+        --manifest-path "$WORKSPACE_ROOT/Cargo.toml" \
+        --target wasm32v1-none \
+        --release \
+        -p soroban-qv-core \
+        2>/dev/null
+
+    WASM_PATH="$WORKSPACE_ROOT/target/wasm32v1-none/release/soroban_qv_core.wasm"
+    [[ -f "$WASM_PATH" ]] || die "WASM not found at $WASM_PATH after build"
+    success "WASM built: $WASM_PATH"
+
+    # Generate a fresh deployer key and fund it.
+    info "Generating deployer key..."
+    stellar keys generate demo-deployer --network "$NETWORK" --fund --overwrite \
+        2>/dev/null
+    DEPLOYER_ADDR=$(stellar keys address demo-deployer 2>/dev/null)
+    success "Deployer: $DEPLOYER_ADDR"
+
+    info "Deploying contract..."
+    CONTRACT_ID=$(stellar contract deploy \
+        --wasm "$WASM_PATH" \
+        --source demo-deployer \
+        --network "$NETWORK" \
+        2>/dev/null | grep -E '^C[A-Z0-9]{55}$' | tail -1)
+
+    [[ -n "$CONTRACT_ID" ]] || die "contract deploy produced no contract ID"
+    success "Deployed contract: $CONTRACT_ID"
+fi
+
+info "Contract ID: $CONTRACT_ID"
 
 # ─── Generate voter identities ────────────────────────────────────────────────
 info ""
@@ -68,12 +123,13 @@ info "=== Step 1: Generate and fund voter accounts ==="
 for VOTER in alice bob carol; do
     info "Generating key: demo-$VOTER"
     # --fund asks friendbot directly; secret key is never printed.
-    stellar keys generate "demo-$VOTER" --network "$NETWORK" --fund --overwrite
+    stellar keys generate "demo-$VOTER" --network "$NETWORK" --fund --overwrite \
+        2>/dev/null
 done
 
-ALICE=$(stellar keys address demo-alice)
-BOB=$(stellar keys address demo-bob)
-CAROL=$(stellar keys address demo-carol)
+ALICE=$(stellar keys address demo-alice 2>/dev/null)
+BOB=$(stellar keys address demo-bob 2>/dev/null)
+CAROL=$(stellar keys address demo-carol 2>/dev/null)
 ADMIN="$ALICE"   # Alice is also the admin
 
 success "Alice: $ALICE"
@@ -175,7 +231,7 @@ stellar contract invoke \
 
 # ─── Verify credit balances ────────────────────────────────────────────────────
 info ""
-info "=== Step 4: Verify credit balances ==="
+info "=== Step 4: Verify credit balances (3 assertions) ==="
 
 # Read-only calls still need --source for the fee account.
 ALICE_CREDITS=$(stellar contract invoke \
@@ -190,6 +246,19 @@ ALICE_CREDITS=$(stellar contract invoke \
 
 # Alice spent 49 (7 votes on opt 2) + 1 (1 vote on opt 1) = 50. Remaining: 50.
 assert_eq "Alice remaining credits" "50" "$ALICE_CREDITS"
+
+BOB_CREDITS=$(stellar contract invoke \
+    --id "$CONTRACT_ID" \
+    --source demo-bob \
+    --network "$NETWORK" \
+    --send=no \
+    -- get_voter_credits \
+    --round_id "$ROUND_ID" \
+    --voter "$BOB" \
+    2>/dev/null | tr -d '"' | tr -d ' ')
+
+# Bob spent 25 (5 votes on opt 2) + 25 (5 votes on opt 3) = 50. Remaining: 50.
+assert_eq "Bob remaining credits" "50" "$BOB_CREDITS"
 
 CAROL_CREDITS=$(stellar contract invoke \
     --id "$CONTRACT_ID" \
@@ -206,7 +275,7 @@ assert_eq "Carol remaining credits" "51" "$CAROL_CREDITS"
 
 # ─── Intermediate results ──────────────────────────────────────────────────────
 info ""
-info "=== Step 5: Intermediate results (before close) ==="
+info "=== Step 5: Intermediate results (1 assertion) ==="
 
 RESULTS_OPEN=$(stellar contract invoke \
     --id "$CONTRACT_ID" \
@@ -218,7 +287,6 @@ RESULTS_OPEN=$(stellar contract invoke \
     2>/dev/null | tr -d ' ')
 
 info "Raw results: $RESULTS_OPEN"
-# Expected: [[1,1],[2,12],[3,12]]
 assert_eq "Open-round results" "[[1,1],[2,12],[3,12]]" "$RESULTS_OPEN"
 
 # ─── Close round ──────────────────────────────────────────────────────────────
@@ -238,7 +306,7 @@ success "Round $ROUND_ID closed."
 
 # ─── Verify post-close vote rejected ──────────────────────────────────────────
 info ""
-info "=== Step 7: Verify voting is rejected after close ==="
+info "=== Step 7: Verify voting is rejected after close (1 assertion) ==="
 
 # The contract returns QVError::RoundNotOpen (discriminant 5).
 # The CLI renders this as: Error(Contract, #5)
@@ -262,7 +330,7 @@ fi
 
 # ─── Final results ─────────────────────────────────────────────────────────────
 info ""
-info "=== Step 8: Final results ==="
+info "=== Step 8: Final results (1 assertion) ==="
 
 RESULTS_FINAL=$(stellar contract invoke \
     --id "$CONTRACT_ID" \
@@ -285,4 +353,4 @@ echo "  Option 2 (Proposal B):  12 votes (Alice×7 + Bob×5)"
 echo "  Option 3 (Proposal C):  12 votes (Bob×5 + Carol×7)"
 echo "────────────────────────────────────────"
 echo ""
-success "Demo complete. Contract ID: $CONTRACT_ID  Round ID: $ROUND_ID"
+success "Demo complete. 10 assertions passed. Contract: $CONTRACT_ID  Round: $ROUND_ID"

@@ -10,6 +10,22 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+**demo.sh: auto-deploy when CONTRACT_ID unset; Bob credit check; fresh testnet run**
+
+- `scripts/demo.sh`: when `CONTRACT_ID` is not set the script now builds the
+  WASM (`cargo build --target wasm32v1-none --release -p soroban-qv-core`),
+  generates a funded `demo-deployer` key via `--fund`, deploys the contract
+  and sets `CONTRACT_ID` automatically. No manual deploy step required for a
+  clean run.
+- Added `assert_eq "Bob remaining credits" "50"` check (Bob spends 25+25=50
+  credits across two votes). The script now has 10 named assertions.
+- `docs/testnet-run.md`: replaced with the fresh run executed on 2026-12-22
+  from commit `2b79d18398f9d85fcb6317c0cfa8c0f6297c60c7` with no
+  pre-existing `CONTRACT_ID`. Records new contract
+  `CC45EKS5DFB6P2LSHSP6HMTK222N4DCIPQVKEMWNFN6DIVVIZB6WYHHS`, all 9
+  on-chain transaction hashes with stellar.expert links, and all 10
+  assertion results. Exit status: 0.
+
 **ITEM 5 — scripts/demo.sh hardened; testnet run executed and recorded**
 
 - `scripts/demo.sh`: rewrote from scratch. Changes:
