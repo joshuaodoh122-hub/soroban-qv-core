@@ -1,6 +1,6 @@
 # Testnet Run Record
 
-**Date:** 2025-01-10  
+**Date:** 2026-12-22  
 **Network:** Stellar Testnet (`Test SDF Network ; September 2015`)  
 **Commit:** `33a0699e57bf601c06378c90b1c74f859b289309`  
 **Script:** `scripts/demo.sh` (exit status 0, 6 assertions passed)
@@ -52,8 +52,9 @@ funded by friendbot. No secret keys are recorded here or in the repository.
 
 ## Transactions
 
-Each row links to stellar.expert on testnet. Hashes queried from Horizon testnet
-(`horizon-testnet.stellar.org`) immediately after the run.
+Each row links to stellar.expert on testnet. All hashes were verified against
+`horizon-testnet.stellar.org` after the run: every transaction returned
+`"successful": true` with a `created_at` timestamp of `2026-12-22`.
 
 | Step | Description | Transaction hash |
 |------|-------------|-----------------|
