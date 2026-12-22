@@ -10,6 +10,19 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+**docs/claims-audit.md and scripts/check_claims.sh: map every claim to evidence; run in CI**
+
+- `docs/claims-audit.md` (new): maps every verifiable claim in `README.md`,
+  `SECURITY.md`, and `docs/` to the specific test name or file that proves it.
+  Covers cost table, example scenario, interface behaviour, all error paths,
+  known limitations, overflow safety, TTL constants, and testnet-run results.
+- `scripts/check_claims.sh` (new): reads `docs/claims-audit.md`, extracts every
+  backtick-quoted filesystem path and every `test_*` name, and asserts each
+  exists on disk or in `contracts/qv-core/src/tests.rs`. Exits 1 on any missing
+  reference. Runs 41 checks.
+- `.github/workflows/ci.yml`: added `claims` job that runs
+  `bash scripts/check_claims.sh` on every push and PR.
+
 **Move ARCHITECTURE.md and DEPLOY.md into docs/**
 
 - `ARCHITECTURE.md` → `docs/ARCHITECTURE.md`
