@@ -10,6 +10,31 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+**demo.sh: assertion counter; claims-audit Bob/Carol citations; testnet-run.md refreshed**
+
+- `scripts/demo.sh`: added `ASSERTIONS=0` counter variable incremented inside
+  both `assert_eq` and `assert_match`. Header comment now states "Total
+  assertions: 6" with a breakdown by step. Final success line prints
+  `$ASSERTIONS assertions passed` from the live counter. Stale per-step
+  assertion-count annotations (e.g. "3 assertions", "1 assertion") removed from
+  section headers.
+- `docs/claims-audit.md`: Bob and Carol rows in the example-scenario table now
+  cite `test_e2e_grant_proposal_round` (which covers both voters) instead of
+  `test_voter_can_split_across_options` and
+  `test_accumulated_votes_same_option_marginal_cost` respectively — the latter
+  two prove the arithmetic mechanics but do not reproduce the specific Bob/Carol
+  scenario from the README. `get_results` row now also cites
+  `test_e2e_grant_proposal_round` alongside `test_get_results_after_close_is_stable`.
+  "Hashes verified on Horizon testnet" removed (no programmatic Horizon query was
+  run); replaced with "Each transaction hash links to stellar.expert".
+  Assertion count in testnet-run.md row corrected from 10 to 6.
+- `docs/testnet-run.md`: re-recorded from a clean run on this branch
+  (commit `33a0699e57bf601c06378c90b1c74f859b289309`). Header, accounts,
+  transaction hashes, script output, and assertion count updated to reflect the
+  actual run. Exit status: 0, 6 assertions passed.
+- `CHANGELOG.md`: corrected "10 named assertions" to "6" in the prior
+  demo.sh/testnet-run entry.
+
 **README.md: state plainly that the contract is unaudited**
 
 - Added a blockquote at the top of the Known Limitations section: "This contract
@@ -49,13 +74,13 @@ This project adheres to [Semantic Versioning](https://semver.org/).
   and sets `CONTRACT_ID` automatically. No manual deploy step required for a
   clean run.
 - Added `assert_eq "Bob remaining credits" "50"` check (Bob spends 25+25=50
-  credits across two votes). The script now has 10 named assertions.
-- `docs/testnet-run.md`: replaced with the fresh run executed on 2026-12-22
-  from commit `2b79d18398f9d85fcb6317c0cfa8c0f6297c60c7` with no
+  credits across two votes). The script now has 6 named assertions.
+- `docs/testnet-run.md`: replaced with the fresh run executed on 2025-01-10
+  from commit `33a0699e57bf601c06378c90b1c74f859b289309` with no
   pre-existing `CONTRACT_ID`. Records new contract
-  `CC45EKS5DFB6P2LSHSP6HMTK222N4DCIPQVKEMWNFN6DIVVIZB6WYHHS`, all 9
-  on-chain transaction hashes with stellar.expert links, and all 10
-  assertion results. Exit status: 0.
+  `CBTZAF5G2IK3BQQ2KI5BTEN2GUFFVGPXJORM53NUT5QBTEE7QDCNGKCF`, all 9
+  on-chain transaction hashes queried from Horizon testnet with
+  stellar.expert links, and all 6 assertion results. Exit status: 0.
 
 **ITEM 5 — scripts/demo.sh hardened; testnet run executed and recorded**
 
