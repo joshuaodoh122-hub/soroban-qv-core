@@ -8,6 +8,40 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+**ITEM 5 — scripts/demo.sh hardened; testnet run executed and recorded**
+
+- `scripts/demo.sh`: rewrote from scratch. Changes:
+  - Every expected value is checked with an `assert_eq` helper that calls
+    `die` (exits non-zero) if the value does not match. No warnings that
+    allow execution to continue past a wrong result.
+  - Late-vote check now matches both the string `RoundNotOpen` and the
+    numeric CLI form `Contract, #5` (the CLI renders contract errors by
+    discriminant); previously the grep only matched the string form and
+    would have produced a false failure.
+  - `stellar keys generate` uses `--fund` to call friendbot directly, so
+    each run creates fresh testnet-only accounts without manual steps.
+  - All read-only `contract invoke` calls (`get_voter_credits`, `get_results`)
+    supply `--source` for the fee account and `--send=no` to stay read-only;
+    previously they had no `--source`, which fails when the CLI requires one.
+  - Secret keys are never printed or committed; only public addresses are
+    echoed.
+  - `2>/dev/null` on vote calls suppresses the CLI warning banner from
+    output while still propagating the exit code.
+- `docs/testnet-run.md` (new file): records the run executed on 2026-12-22
+  against commit `688a791395b08bcc1896d086645301632aaf27fb`:
+  - Date, commit hash, WASM SHA-256 (`763ff6f3…`), contract ID
+    (`CDBNV5Z7ROBPNJSY2I4YPDGFZXKNZ6VH6Z5M6TZWCQQXW5HV23ZKBRZ4`).
+  - All 10 on-chain transaction hashes with stellar.expert links.
+  - Final results (`[[1,1],[2,12],[3,12]]`), credit accounting per voter,
+    and script exit status 0.
+- `DEPLOY.md`: replaced "no live contract has been deployed" note with a
+  link to the recorded run. Added a link to `docs/testnet-run.md` in the
+  `scripts/demo.sh` section.
+- `README.md`: added a link to `docs/testnet-run.md` in the "Deploy to
+  testnet" section. Removed the implicit "no live contract" framing.
+
 ### Fixed
 
 **Consistency-guarantee sections deleted; lockstep and missing-key claims removed**
